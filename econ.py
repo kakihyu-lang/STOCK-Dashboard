@@ -7,6 +7,7 @@ import csv
 import datetime as dt
 import io
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -88,30 +89,68 @@ def http_get(url, budget=20):
     return res
 
 
-def fred(code, start=None):
-    start = start or (dt.date.today() - dt.timedelta(days=800)).isoformat()
-    if code in _MEMO:
-        return _MEMO[code]
-    if time.time() < _DEAD["until"]:
-        raise RuntimeError("FRED 응답 없음 (건너뜀)")
-    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}&cosd={start}"
-    try:
-        text = http_get(url)
-    except Exception:
-        _DEAD["n"] = _DEAD.get("n", 0) + 1
-        if _DEAD["n"] >= 3:                 # 3번 실패하면 이번 실행에서는 더 묻지 않음
-            _DEAD["until"] = time.time() + 3600
-        raise
+# 키 없이 쓰는 FRED 주소(fredgraph.csv)는 GitHub 서버 접속을 막는다.
+# → 무료 FRED API 키를 GitHub Secrets 의 FRED_API_KEY 로 넣으면 공식 API로 받는다.
+# → 키가 없거나 실패하면 아래 지표는 야후 파이낸스로 대신 받는다.
+YAHOO = {"VIXCLS": "^VIX", "DGS10": "^TNX", "DEXKOUS": "KRW=X", "DGS2": "2YY=F"}
+
+
+def _parse_csv(text, code):
     out = []
     for row in csv.DictReader(io.StringIO(text)):
         d = row.get("observation_date") or row.get("DATE")
         v = (row.get(code) or "").strip()
         if d and v and v != ".":
             out.append((d, float(v)))
-    if not out:
-        raise ValueError("빈 응답")
-    _MEMO[code] = out
     return out
+
+
+def _fred_api(code, start, key):
+    url = ("https://api.stlouisfed.org/fred/series/observations"
+           f"?series_id={code}&api_key={key}&file_type=json&observation_start={start}")
+    js = json.loads(http_get(url))
+    return [(o["date"], float(o["value"])) for o in js.get("observations", []) if o.get("value") not in (None, ".", "")]
+
+
+def _yahoo(code, start):
+    import yfinance as yf
+    df = yf.Ticker(YAHOO[code]).history(start=start, auto_adjust=False)
+    out = [(i.strftime("%Y-%m-%d"), float(v)) for i, v in df["Close"].dropna().items()]
+    if code == "DGS10" and out and out[-1][1] > 20:  # 예전 형식(×10) 대비
+        out = [(d, v / 10) for d, v in out]
+    return out
+
+
+def fred(code, start=None):
+    start = start or (dt.date.today() - dt.timedelta(days=800)).isoformat()
+    if code in _MEMO:
+        return _MEMO[code]
+    key = os.environ.get("FRED_API_KEY", "").strip()
+    errs = []
+    if time.time() >= _DEAD["until"]:
+        try:
+            out = _fred_api(code, start, key) if key else _parse_csv(
+                http_get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}&cosd={start}"), code)
+            if not out:
+                raise ValueError("빈 응답")
+            _MEMO[code] = out
+            return out
+        except Exception as e:
+            errs.append(f"FRED {e}")
+            _DEAD["n"] = _DEAD.get("n", 0) + 1
+            if _DEAD["n"] >= 3:                 # 3번 실패하면 이번 실행에서는 더 묻지 않음
+                _DEAD["until"] = time.time() + 3600
+    else:
+        errs.append("FRED 응답 없음 (건너뜀)")
+    if code in YAHOO:
+        try:
+            out = _yahoo(code, start)
+            if out:
+                _MEMO[code] = out
+                return out
+        except Exception as e:
+            errs.append(f"야후 {e}")
+    raise RuntimeError(" / ".join(errs))
 
 
 def _ym(d): return d[:7]
@@ -201,7 +240,7 @@ def build():
     except Exception:
         pass
     print(f"[경제지표] {len(rows)}개, FRED 실패 {fails or '없음'}, {time.time() - t0:.0f}초")
-    return {"rows": rows, "groups": GROUP, "fails": fails}
+    return {"rows": rows, "groups": GROUP, "fails": fails, "key": bool(os.environ.get("FRED_API_KEY", "").strip())}
 
 
 def _try(code):

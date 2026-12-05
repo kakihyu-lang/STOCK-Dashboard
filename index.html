@@ -593,7 +593,7 @@ function renderEcon(){
     ${D.alloc?seasonBlock(D.alloc.season):""}
     <h2>지표 요약</h2>
     <div class="card"><table class="ec"><thead><tr><th>지표</th><th>최근</th><th class="hm">1개월 전</th><th class="hm">3개월 전</th><th>3개월 변화</th><th>흐름</th><th class="hm" style="text-align:left">보는 법</th></tr></thead><tbody>${html}</tbody></table>
-    ${E.fails&&E.fails.length?`<div class="note">이번에 받지 못한 지표: ${E.fails.join(", ")} (다음 갱신 때 다시 시도)</div>`:""}
+    ${E.fails&&E.fails.length?`<div class="note">이번에 받지 못한 지표: ${E.fails.join(", ")}${E.key?" (다음 갱신 때 다시 시도)":" — GitHub Secrets 에 FRED_API_KEY 를 넣으면 받아옵니다"}</div>`:""}
     <div class="note">흐름 = 최근 약 1년(일간 지표는 6개월). 경제지표는 한두 달 늦게 발표됩니다.</div></div>`;
 }
 
