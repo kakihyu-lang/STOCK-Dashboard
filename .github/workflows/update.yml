@@ -30,6 +30,7 @@ jobs:
           path: |
             sp500_cache.json
             caps_cache.json
+            econ_cache.json
           key: caches-${{ github.run_id }}
           restore-keys: caches-
       - run: pip install yfinance feedparser pykrx holidays requests pandas lxml
@@ -37,6 +38,7 @@ jobs:
         env:
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: |
           if [ "${{ github.event.schedule }}" = "0 2 * * 1-5" ]; then
             python collect.py --intraday
