@@ -15,6 +15,7 @@ import feedparser
 import yfinance as yf
 
 import allocation  # 동적자산배분 신호 (allocation.py)
+import econ  # 주요 경제지표 (econ.py)
 
 OUT = Path(__file__).parent / "data.js"
 CAL = Path(__file__).parent / "calendar.json"  # 직접 편집하는 일정 파일
@@ -689,6 +690,7 @@ def main():
         "calendar": cal,
         "calendar_meta": cal_meta,
         "alloc": allocation.build(),
+        "econ": econ.build(),
     }
     OUT.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";",
                    encoding="utf-8")

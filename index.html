@@ -96,6 +96,13 @@
   .al .cn{color:var(--sub);font-size:12px;margin-top:4px}
   .sum td.l{text-align:left}
   .scroll{overflow-x:auto}
+  .ssn{max-width:560px} .ssn svg{width:100%;display:block}
+  .ssn text{fill:var(--ink);font-size:12px} .ssn .sub{fill:var(--sub)} .ssn .b{font-weight:700;font-size:14px}
+  .ec td{vertical-align:middle} .ec td:nth-child(1){min-width:150px} .ec .w{color:var(--sub);font-size:11px;font-weight:400}
+  .ec .hw{color:var(--sub);font-size:12px;text-align:left;max-width:260px} .ec .g td{background:var(--bg);font-weight:700;text-align:left;font-size:13px}
+  .ec svg{display:block;margin-left:auto} .ec .mn{color:var(--sub);font-size:10px;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
+  .ec b{white-space:nowrap}
+  @media (max-width:640px){.ec .hm{display:none} .ec svg{width:56px} .ec td,.ec th{padding:7px 4px;font-size:12px}}
 </style>
 </head>
 <body>
@@ -130,6 +137,7 @@
   <div id="p-gainers" class="post" hidden></div>
   <div id="p-calendar" class="post" hidden></div>
   <div id="p-alloc" hidden></div>
+  <div id="p-econ" hidden></div>
 </div>
 <script>/* 폰 브라우저가 예전 data.js 를 재사용하지 않도록 매번 새로 받는다 */document.write('<script src="data.js?v='+Date.now()+'"><\/script>');</script>
 <script>
@@ -220,12 +228,12 @@ window.addEventListener("resize",()=>{clearTimeout(window._rz);window._rz=setTim
 
 
 // ---- 페이지 전환 ----
-const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"]];
+const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"]];
 let page=(location.hash||"#home").slice(1); if(!PAGES.some(p=>p[0]===page)) page="home";
 function renderNav(){ $("nav").innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" class="${page===k?"on":""}">${t}</a>`).join(""); }
 function renderPages(){
   PAGES.forEach(([k])=>{$("p-"+k).hidden=(page!==k);});
-  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else renderGainers();
+  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else renderGainers();
 }
 window.addEventListener("hashchange",()=>{ const p=(location.hash||"#home").slice(1); page=PAGES.some(x=>x[0]===p)?p:"home"; renderNav(); renderPages(); window.scrollTo(0,0); });
 
@@ -525,6 +533,70 @@ function renderCalendar(){
     <div class="note">경제지표의 발표·예상·이전 값은 야후 파이낸스 기준이며 단위는 지표마다 다릅니다. 미국 실적 발표는 시가총액 200억 달러 이상만 수집합니다. 한국 공모주 일정은 38커뮤니케이션 표를 읽어 오며, 구조가 바뀌면 비어 있을 수 있습니다. 직접 적을 일정은 calendar.json 에 {"date":"2026-12-10","type":"시장일정","region":"KR","title":"..."} 형식으로 넣으세요.${big?"":""}</div>`;
 }
 
+// ---- 경기 4계절 사인 곡선 (allocation.py 의 season) ----
+function seasonSvg(S){
+  const X=p=>40+(p+0.5)/2*300, g=p=>150-55*Math.sin(p*Math.PI), f=p=>150+55*Math.cos(p*Math.PI);
+  const path=fn=>{let d="";for(let k=0;k<=60;k++){const p=-0.5+2*k/60;d+=(k?" L":"M")+X(p).toFixed(1)+" "+fn(p).toFixed(1);}return d;};
+  const cur=S.name, has=S.phase!=null;
+  const bands=S.seasons.map((s,i)=>{const x=40+i*75,on=s.name===cur;
+    return `<rect x="${x}" y="80" width="75" height="250" fill="${on?"rgba(224,49,49,.10)":"rgba(128,128,128,.07)"}"/>
+      <text class="b" x="${x+37.5}" y="48" text-anchor="middle">${s.name}</text><text class="sub" x="${x+37.5}" y="66" text-anchor="middle">${s.cond}</text>
+      ${s.assets.map((a,j)=>`<text x="${x+37.5}" y="${242+j*17}" text-anchor="middle" class="${on?"b":"sub"}" style="${on?"font-size:12px":""}">${a}</text>`).join("")}`;}).join("");
+  const p=S.phase, mx=has?X(p):0, my=has?g(p):0;
+  return `<svg viewBox="0 0 380 372" role="img" aria-label="경기 4계절과 현재 위치">${bands}
+    <line x1="40" y1="150" x2="340" y2="150" stroke="var(--line)"/>
+    <line x1="40" y1="222" x2="340" y2="222" stroke="var(--line)"/>
+    <path d="${path(f)}" fill="none" stroke="#e8590c" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <path d="${path(g)}" fill="none" stroke="var(--ink)" stroke-width="2"/>
+    ${has?`<circle cx="${mx}" cy="${my}" r="6" fill="#e03131" stroke="var(--card)" stroke-width="2"/>
+      <text class="b" x="${mx+9}" y="${Math.max(78,my-9)}">지금</text>`:""}
+    <line x1="60" y1="352" x2="84" y2="352" stroke="var(--ink)" stroke-width="2"/><text class="sub" x="90" y="356">경기</text>
+    <line x1="140" y1="352" x2="164" y2="352" stroke="#e8590c" stroke-width="1.5" stroke-dasharray="5 4"/><text class="sub" x="170" y="356">물가</text>
+    ${has?`<circle cx="230" cy="352" r="5" fill="#e03131"/><text class="sub" x="240" y="356">${S.ym?(+S.ym.slice(2,4))+"년 "+(+S.ym.slice(5))+"월":"수동 설정"}</text>`:""}
+  </svg>`;
+}
+function seasonBlock(S){
+  if(!S) return "";
+  const why=S.phase==null?`<div class="note">경제지표(FRED)를 받지 못해 위치를 표시하지 못했습니다.</div>`
+    :S.manual?`<div class="note">allocation.py 의 SEASON_OVERRIDE 로 직접 정한 위치입니다.</div>`
+    :`<div class="note">${kd(S.ym+"-01").replace(/ 1일$/,"")} 기준 · 물가: CPI 전년비 ${fmt(S.cpi,1)}% (3개월 전보다 <b class="${cls(S.cpi_chg)}">${S.cpi_chg>0?"+":""}${fmt(S.cpi_chg,2)}%p</b>) · 경기: 시카고 연은 경기지수(CFNAI 3개월 평균) ${fmt(S.cfnai,2)} (3개월 전보다 <b class="${cls(S.cfnai_chg)}">${S.cfnai_chg>0?"+":""}${fmt(S.cfnai_chg,2)}</b>). 물가가 오르고 경기가 꺾이면 가을, 둘 다 내리면 겨울처럼 방향으로 위치를 정합니다. 경제지표는 한두 달 늦게 나옵니다.</div>`;
+  return `<h2>경기 4계절 <span class="meta">지금은 <b>${S.name||"-"}</b> · 아래 자산이 엑셀의 계절별 투자 대상</span></h2>
+    <div class="card ssn">${seasonSvg(S)}${why}</div>`;
+}
+
+// ---- 주요 경제지표 (econ.py 결과) ----
+function spark(a){
+  if(!a||a.length<2) return "";
+  const W=84,H=24,mn=Math.min(...a),mx=Math.max(...a),s=mx-mn||1;
+  const pts=a.map((v,i)=>[(i/(a.length-1))*(W-4)+2,H-3-(v-mn)/s*(H-6)]);
+  const [lx,ly]=pts[pts.length-1];
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><polyline points="${pts.map(p=>p.map(x=>x.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="var(--sub)" stroke-width="1.4"/><circle cx="${lx}" cy="${ly}" r="2.5" fill="var(--ink)"/></svg>`;
+}
+function renderEcon(){
+  const el=$("p-econ"), E=D.econ;
+  if(!E){ el.innerHTML='<div class="card"><div class="empty">경제지표 데이터가 없습니다. collect.py 실행 로그의 [경제지표] 줄을 확인하세요.</div></div>'; return; }
+  const dg=r=>/천 /.test(r.unit)?0:r.unit==="원"?1:/전년비/.test(r.name)?1:2;
+  const v=(r,x)=>x==null?"-":fmt(x,dg(r))+(r.unit==="%"?"%":"");
+  const dd=r=>{ if(!r.date) return "-"; const [y,m,d]=r.date.split("-").map(Number);
+    return r.freq==="q"?`${y%100}년 ${Math.ceil(m/3)}분기`:(r.freq==="daily"||(r.manual&&d!==1))?`${m}월 ${d}일`:`${y%100}년 ${m}월`; };
+  const ch=r=>{ if(r.v==null||r.p3==null) return '<span class="flat">-</span>'; const c=r.v-r.p3; const u=r.unit==="%"?"%p":"";
+    return `<b class="${cls(c)}">${c>0?"▲":c<0?"▼":"―"} ${fmt(Math.abs(c),dg(r))}${u}</b>`; };
+  let html="", cat="";
+  E.rows.forEach(r=>{
+    if(r.cat!==cat){ cat=r.cat; html+=`<tr class="g"><td colspan="7">${E.groups[cat]||cat}</td></tr>`; }
+    html+=`<tr><td>${r.name}${r.manual?'<span class="mn">수동</span>':""}<div class="w">${dd(r)} · ${r.when}</div></td>
+      <td><b>${v(r,r.v)}</b></td><td class="hm">${v(r,r.p1)}</td><td class="hm">${v(r,r.p3)}</td><td>${ch(r)}</td>
+      <td>${spark(r.trail)}</td><td class="hw hm">${r.how}${r.bad_up?" <span class=\"w\">(상승이 부담)</span>":""}</td></tr>`;
+  });
+  el.innerHTML=`<h1>주요 경제지표</h1>
+    <div class="note" style="margin:4px 0 14px">미국 지표는 FRED에서 자동 갱신 · '수동' 표시는 econ.py 의 MANUAL 값 · ▲▼는 3개월 전 대비</div>
+    ${D.alloc?seasonBlock(D.alloc.season):""}
+    <h2>지표 요약</h2>
+    <div class="card"><table class="ec"><thead><tr><th>지표</th><th>최근</th><th class="hm">1개월 전</th><th class="hm">3개월 전</th><th>3개월 변화</th><th>흐름</th><th class="hm" style="text-align:left">보는 법</th></tr></thead><tbody>${html}</tbody></table>
+    ${E.fails&&E.fails.length?`<div class="note">이번에 받지 못한 지표: ${E.fails.join(", ")} (다음 갱신 때 다시 시도)</div>`:""}
+    <div class="note">흐름 = 최근 약 1년(일간 지표는 6개월). 경제지표는 한두 달 늦게 발표됩니다.</div></div>`;
+}
+
 // ---- 동적자산배분 (allocation.py 결과. 엑셀과 같은 규칙) ----
 let alView="confirmed";
 function renderAlloc(){
@@ -548,6 +620,7 @@ function renderAlloc(){
     <h1>동적자산배분</h1>
     <div class="pm">${alView==="confirmed"?`월말 확정 신호 · 기준일 ${kd(R.asof)} (매월 리밸런싱은 이 값으로)`:`오늘 기준 미리보기 · ${kd(R.asof)} 가격으로 이번 달 말을 가정`} · 주가=월말 Open, 이동평균=월말 Adj Close 12개 평균</div>
     <div class="cw">${[["confirmed","월말 확정"],["preview","오늘 기준 미리보기"]].map(([k,t])=>`<button class="${alView===k?"on":""}" onclick="alView='${k}';renderAlloc()">${t}</button>`).join("")}</div>
+    ${seasonBlock(A.season)}
     ${R.missing&&R.missing.length?`<div class="demo">데이터가 빠진 ETF: ${R.missing.join(", ")}</div>`:""}
     <h2>운용 중인 전략 <span class="meta">총 ${M.total}만원 중 동적자산배분 ${man(M.dyn)} · 전략당 ${man(M.per)}</span></h2>
     <div class="al">${run.map(s=>card(s,true)).join("")}</div>

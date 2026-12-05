@@ -1,0 +1,149 @@
+"""주요 경제지표 요약 (대시보드 '경제지표' 탭).
+
+FRED(미국 세인트루이스 연은)에서 매번 새로 받아 최근값 · 1개월 전 · 3개월 전 · 흐름을 만든다.
+FRED에 없는 지표(ISM PMI, 한국 수출, 한은 기준금리, OECD 선행지수)는 아래 MANUAL 에서 직접 고친다.
+"""
+import csv
+import datetime as dt
+import io
+
+import requests
+
+# (구분, 이름, FRED 코드, 계산, 단위, 발표 시기, 보는 법, 오르면 나쁜 지표인가)
+#   계산: lvl = 값 그대로(월간), yoy = 전년 대비 %, diff = 전월 대비 차이, daily = 일·주간 값, q = 분기
+SERIES = [
+    ("경기", "비농업 고용 월간 증감", "PAYEMS", "diff", "천 명", "매월 첫째 금요일", "시장 반응이 가장 큼. 마이너스는 고용 감소", False),
+    ("경기", "실업률", "UNRATE", "lvl", "%", "매월 첫째 금요일", "저점에서 오르기 시작하면 경기둔화 신호", True),
+    ("경기", "신규 실업수당 청구", "ICSA", "daily", "천 건", "매주 목요일", "주간 지표라 가장 빠름. 늘면 고용 악화", True),
+    ("경기", "소매판매 (전년비)", "RSAFS", "yoy", "%", "매월 중순", "미국 GDP의 약 70%인 소비의 흐름", False),
+    ("경기", "실질 GDP 성장률 (전기비 연율)", "A191RL1Q225SBEA", "q", "%", "분기", "후행지표라 확인용", False),
+    ("경기", "시카고 연은 경기지수 (CFNAI 3개월평균)", "CFNAIMA3", "lvl", "", "매월 하순", "0 위면 평균 이상 성장. 4계절 경기 축", False),
+    ("물가", "CPI (전년비)", "CPIAUCSL", "yoy", "%", "매월 10~15일", "수치보다 방향이 중요. 4계절 물가 축", True),
+    ("물가", "근원 CPI (전년비)", "CPILFESL", "yoy", "%", "매월 10~15일", "식품·에너지 제외한 추세 물가", True),
+    ("물가", "근원 PCE (전년비)", "PCEPILFE", "yoy", "%", "매월 말", "연준의 실제 목표 지표 (2%)", True),
+    ("물가", "PPI 최종수요 (전년비)", "PPIFIS", "yoy", "%", "CPI 전후", "생산자물가. 소비자물가보다 앞서는 편", True),
+    ("물가", "10년 기대인플레이션", "T10YIE", "daily", "%", "매일", "채권시장이 예상하는 앞으로의 물가", True),
+    ("금리", "연준 기준금리 (상단)", "DFEDTARU", "daily", "%", "FOMC 연 8회", "인하는 주식에 우호적. 경기 악화로 인한 인하는 예외", True),
+    ("금리", "미국 10년물 국채금리", "DGS10", "daily", "%", "매일", "오르면 성장주·기술주에 부담", True),
+    ("금리", "미국 2년물 국채금리", "DGS2", "daily", "%", "매일", "기준금리 기대를 반영", True),
+    ("금리", "장단기 금리차 (10년-2년)", "T10Y2Y", "daily", "%p", "매일", "역전 뒤 플러스 복귀가 경기침체 경고", False),
+    ("금리", "달러인덱스 (광의)", "DTWEXBGS", "daily", "", "매일", "강달러는 신흥국·한국 주식과 원자재에 불리", True),
+    ("금리", "하이일드 스프레드", "BAMLH0A0HYM2", "daily", "%p", "매일", "급히 벌어지면 신용위험 신호", True),
+    ("심리", "VIX (공포지수)", "VIXCLS", "daily", "", "매일", "20 아래 안정, 30 위 공포", True),
+    ("심리", "미시간대 소비자심리", "UMCSENT", "lvl", "", "매월", "소비의 선행지표", False),
+    ("한국", "원/달러 환율", "DEXKOUS", "daily", "원", "매일 (1~2주 지연)", "원화 약세(상승)는 외국인 매도 압력", True),
+]
+
+# FRED에 없는 지표 — 발표되면 여기 숫자를 고쳐서 올리면 된다. (값이 None 이면 '-' 로 표시)
+MANUAL = [
+    # (구분, 이름, 기준일, 최근값, 1개월(직전) 전, 3개월 전, 단위, 발표 시기, 보는 법, 오르면 나쁜가, 출처)
+    ("경기", "ISM 제조업 PMI", "2026-11-01", 55.4, 55.5, None, "", "매월 첫 영업일",
+     "50 위면 확장, 아래면 위축. 가장 빠른 선행지표", False, "ISM"),
+    ("한국", "한국 수출 (전년비)", "2026-11-01", 100.2, None, None, "%", "매월 1일",
+     "코스피 이익과 가장 밀접. 11월 1,216.4억 달러", False, "산업통상부"),
+    ("한국", "반도체 수출 (전년비)", "2026-11-01", 264.9, None, None, "%", "매월 1일",
+     "11월 629.8억 달러, 수출의 51.8%", False, "산업통상부"),
+    ("한국", "한은 기준금리", "2026-11-26", 3.25, 3.00, 3.00, "%", "금통위 연 8회",
+     "11/26 0.25%p 인상. 미국 금리와의 차이도 확인", True, "한국은행"),
+    ("한국", "OECD 한국 경기선행지수", None, None, None, None, "", "매월 중순",
+     "100 위·상승이면 확장. 코스피를 몇 달 앞서는 경향", False, "OECD"),
+]
+
+ORDER = ["경기", "물가", "금리", "심리", "한국"]
+GROUP = {"경기": "경기 — 4계절 그림의 검은 선", "물가": "물가 — 4계절 그림의 주황 점선",
+         "금리": "금리·유동성", "심리": "심리·위험", "한국": "한국"}
+
+
+def fred(code, start):
+    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}&cosd={start}"
+    r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0 market-board"})
+    r.raise_for_status()
+    out = []
+    for row in csv.DictReader(io.StringIO(r.text)):
+        d = row.get("observation_date") or row.get("DATE")
+        v = (row.get(code) or "").strip()
+        if d and v and v != ".":
+            out.append((d, float(v)))
+    if not out:
+        raise ValueError("빈 응답")
+    return out
+
+
+def _ym(d): return d[:7]
+
+
+def _shift(ym, k):
+    y, m = map(int, ym.split("-"))
+    n = y * 12 + (m - 1) + k
+    return f"{n // 12:04d}-{n % 12 + 1:02d}"
+
+
+def monthly(obs):
+    """월 → 값. 빠진 달(예: 2025년 10월 셧다운)은 앞뒤 달 평균으로 채운다."""
+    m = {_ym(d): v for d, v in obs}
+    keys = sorted(m)
+    k = keys[0]
+    while k < keys[-1]:
+        if k not in m:
+            a, b = m.get(_shift(k, -1)), m.get(_shift(k, 1))
+            if a is not None and b is not None:
+                m[k] = (a + b) / 2
+        k = _shift(k, 1)
+    return m
+
+
+def transform(kind, obs):
+    """(기준일, 최근값, 1개월 전, 3개월 전, 흐름[...])"""
+    if kind == "daily":
+        last = dt.date.fromisoformat(obs[-1][0])
+        def at(days):
+            t = (last - dt.timedelta(days=days)).isoformat()
+            v = [x for d, x in obs if d <= t]
+            return v[-1] if v else None
+        trail = [at(7 * w) for w in range(25, -1, -1)]
+        return obs[-1][0], obs[-1][1], at(30), at(91), [x for x in trail if x is not None]
+    if kind == "q":
+        vals = [v for _, v in obs]
+        return obs[-1][0], vals[-1], vals[-2] if len(vals) > 1 else None, None, vals[-8:]
+    m = monthly(obs)
+    last = max(m)
+    if kind == "lvl":
+        f = lambda ym: m.get(ym)
+    elif kind == "diff":
+        f = lambda ym: m[ym] - m[_shift(ym, -1)] if ym in m and _shift(ym, -1) in m else None
+    else:  # yoy
+        f = lambda ym: (m[ym] / m[_shift(ym, -12)] - 1) * 100 if ym in m and _shift(ym, -12) in m else None
+    trail = [f(_shift(last, -k)) for k in range(12, -1, -1)]
+    return last + "-01", f(last), f(_shift(last, -1)), f(_shift(last, -3)), [x for x in trail if x is not None]
+
+
+def _r(x, n=3):
+    return None if x is None else round(x, n)
+
+
+def build():
+    start = (dt.date.today() - dt.timedelta(days=800)).isoformat()
+    rows, fails = [], []
+    for cat, name, code, kind, unit, when, how, bad in SERIES:
+        row = {"cat": cat, "name": name, "unit": unit, "when": when, "how": how, "bad_up": bad,
+               "src": "FRED " + code, "code": code, "freq": kind}
+        try:
+            d, v, p1, p3, trail = transform(kind, fred(code, start))
+            if code == "ICSA":  # 건 → 천 건
+                v, p1, p3, trail = [None if x is None else x / 1000 for x in (v, p1, p3)] + [[x / 1000 for x in trail]]
+            row.update(date=d, v=_r(v), p1=_r(p1), p3=_r(p3), trail=[_r(x) for x in trail])
+        except Exception as e:  # 하나가 실패해도 나머지는 계속
+            fails.append(code)
+            row.update(date=None, v=None, p1=None, p3=None, trail=[], error=str(e))
+        rows.append(row)
+    for cat, name, d, v, p1, p3, unit, when, how, bad, src in MANUAL:
+        rows.append({"cat": cat, "name": name, "date": d, "v": v, "p1": p1, "p3": p3, "unit": unit,
+                     "when": when, "how": how, "bad_up": bad, "src": src + " (수동 입력)", "trail": [], "manual": True})
+    rows.sort(key=lambda r: (ORDER.index(r["cat"]), 0 if r["name"].startswith("ISM") else 1))  # ISM은 경기 맨 위
+    print(f"[경제지표] {len(rows)}개, FRED 실패 {fails or '없음'}")
+    return {"rows": rows, "groups": GROUP, "fails": fails}
+
+
+if __name__ == "__main__":
+    import json
+    print(json.dumps(build(), ensure_ascii=False, indent=1)[:3000])

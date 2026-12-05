@@ -231,6 +231,95 @@ def pack(series):
     return {"asof": asof.isoformat() if asof else None, "strategies": sig, "table": table, "missing": missing}
 
 
+# ---- 경기 4계절 (엑셀 '포트폴리오' 시트의 4개 국면) ----
+# 위치 = atan2(물가 방향, 경기 방향).  경기 = sin, 물가 = -cos 인 사인 곡선 위의 한 점.
+#   봄: 경기↑ 물가↓ / 여름: 경기↑ 물가↑ / 가을: 경기↓ 물가↑ / 겨울: 경기↓ 물가↓
+# 물가 방향 = CPI 전년비의 3개월 변화(%p) / 0.5,  경기 방향 = CFNAI 3개월평균의 3개월 변화 / 0.3
+# (나눗셈 값은 두 지표의 보통 움직임 크기. 바꾸면 민감도가 달라진다)
+SEASON_OVERRIDE = None      # 직접 정하려면 0~2 사이 값(π 단위). 예: 0.55 = 여름→가을 경계 직후
+CPI_SCALE, CFNAI_SCALE, LAG = 0.5, 0.3, 3
+SEASONS = [  # (이름, 물가·경기, 투자 자산)  — 엑셀 그대로
+    ("봄", "물가↓ 경기↑", ["선진국 주식", "선진국 리츠", "중기국채", "회사채"]),
+    ("여름", "물가↑ 경기↑", ["신흥국 주식", "해외 리츠", "금·원자재", "신흥국 채권", "물가연동채"]),
+    ("가을", "물가↑ 경기↓", ["금·원자재", "신흥국 채권", "물가연동채", "현금"]),
+    ("겨울", "물가↓ 경기↓", ["금", "장기국채", "현금"]),
+]
+
+
+def _fred(ids):
+    import csv, io, requests
+    url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + ",".join(ids)
+    r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0 market-board"})
+    r.raise_for_status()
+    out = {i: {} for i in ids}
+    for row in csv.DictReader(io.StringIO(r.text)):
+        d = row.get("observation_date") or row.get("DATE")
+        for i in ids:
+            v = (row.get(i) or "").strip()
+            if v and v != ".":
+                out[i][d[:7]] = float(v)
+    return out
+
+
+def _shift(ym, k):
+    y, m = map(int, ym.split("-"))
+    n = y * 12 + (m - 1) + k
+    return f"{n // 12:04d}-{n % 12 + 1:02d}"
+
+
+def _cpi_yoy(cpi, ym):
+    base = cpi.get(_shift(ym, -12))
+    if base is None:  # 셧다운 등으로 빈 달은 앞뒤 평균
+        a, b = cpi.get(_shift(ym, -13)), cpi.get(_shift(ym, -11))
+        base = (a + b) / 2 if a and b else None
+    now = cpi.get(ym)
+    if now is None:
+        a, b = cpi.get(_shift(ym, -1)), cpi.get(_shift(ym, 1))
+        now = (a + b) / 2 if a and b else None
+    return now / base * 100 - 100 if now and base else None
+
+
+def phase_of(di, dg):
+    import math
+    p = math.atan2(di, dg) / math.pi          # -1 ~ 1
+    return p + 2 if p < -0.5 else p           # 그림의 가로축(-0.5 ~ 1.5)에 맞춤
+
+
+def season_name(p):
+    return SEASONS[int(((p + 0.5) % 2) // 0.5)][0]
+
+
+def season():
+    res = {"seasons": [{"name": n, "cond": c, "assets": a} for n, c, a in SEASONS]}
+    try:
+        f = _fred(["CPIAUCSL", "CFNAIMA3"])
+        cpi, cf = f["CPIAUCSL"], f["CFNAIMA3"]
+        months = sorted(m for m in cf if m in cpi or _shift(m, 1) in cpi)
+        pts = []
+        for ym in months[-8:]:
+            y0, y1 = _cpi_yoy(cpi, _shift(ym, -LAG)), _cpi_yoy(cpi, ym)
+            g0, g1 = cf.get(_shift(ym, -LAG)), cf.get(ym)
+            if None in (y0, y1, g0, g1):
+                continue
+            di, dg = (y1 - y0) / CPI_SCALE, (g1 - g0) / CFNAI_SCALE
+            pts.append({"ym": ym, "phase": round(phase_of(di, dg), 3), "cpi": round(y1, 2),
+                        "cpi_chg": round(y1 - y0, 2), "cfnai": g1, "cfnai_chg": round(g1 - g0, 2)})
+        if not pts:
+            raise ValueError("계산할 달이 없음")
+        res.update(pts[-1])
+        res["trail"] = [x["phase"] for x in pts[-5:-1]]
+        res["source"] = "FRED: CPIAUCSL, CFNAIMA3"
+    except Exception as e:
+        print("[4계절] FRED 실패:", e)
+        res["error"] = str(e)
+    if SEASON_OVERRIDE is not None:
+        res.update({"phase": SEASON_OVERRIDE, "manual": True, "trail": []})
+    if "phase" in res:
+        res["name"] = season_name(res["phase"])
+        print("[4계절]", res.get("ym", "수동"), res["name"], res["phase"])
+    return res
+
+
 def build():
     try:
         confirmed, preview = fetch()
@@ -238,7 +327,7 @@ def build():
         print("[자산배분] 수집 실패:", e)
         return None
     res = {"confirmed": pack(confirmed), "preview": pack(preview),
-           "names": NAMES, "money": amounts(), "running": RUNNING}
+           "names": NAMES, "money": amounts(), "running": RUNNING, "season": season()}
     print("[자산배분] 확정", res["confirmed"]["asof"], "/ 미리보기", res["preview"]["asof"])
     return res
 
