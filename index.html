@@ -85,6 +85,17 @@
   .tmh{font-size:13px;font-weight:600;margin:14px 0 6px}
   .tmh small{font-weight:400;color:var(--sub);margin-left:6px}
   .wm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:800;color:rgba(0,0,0,.28);transform:rotate(-12deg);pointer-events:none;z-index:5;letter-spacing:6px;text-shadow:0 0 6px rgba(255,255,255,.5)}
+  .al{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .al .card h3{font-size:15px;margin:0 0 2px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .md{font-size:11px;font-weight:700;border-radius:4px;padding:2px 7px;color:#fff;background:#6b7380;white-space:nowrap}
+  .md.m1{background:var(--up)} .md.m2{background:var(--down)}
+  .wl{margin:8px 0 4px} .wl div{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13.5px}
+  .wl .bar{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden} .wl .bar i{display:block;height:100%;background:var(--ink)}
+  .wl .tk{width:46px;font-weight:700} .wl .nm{width:118px;color:var(--sub);font-size:12.5px} .wl .pct{width:52px;text-align:right;font-weight:600} .wl .amt{width:62px;text-align:right;color:var(--sub);font-size:12.5px}
+  .al .rule{color:var(--sub);font-size:12px;line-height:1.55;margin-top:6px}
+  .al .cn{color:var(--sub);font-size:12px;margin-top:4px}
+  .sum td.l{text-align:left}
+  .scroll{overflow-x:auto}
 </style>
 </head>
 <body>
@@ -118,6 +129,7 @@
   <div id="p-close" class="post" hidden></div>
   <div id="p-gainers" class="post" hidden></div>
   <div id="p-calendar" class="post" hidden></div>
+  <div id="p-alloc" hidden></div>
 </div>
 <script src="data.js"></script>
 <script>
@@ -208,12 +220,12 @@ window.addEventListener("resize",()=>{clearTimeout(window._rz);window._rz=setTim
 
 
 // ---- 페이지 전환 ----
-const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"]];
+const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"]];
 let page=(location.hash||"#home").slice(1); if(!PAGES.some(p=>p[0]===page)) page="home";
 function renderNav(){ $("nav").innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" class="${page===k?"on":""}">${t}</a>`).join(""); }
 function renderPages(){
   PAGES.forEach(([k])=>{$("p-"+k).hidden=(page!==k);});
-  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else renderGainers();
+  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else renderGainers();
 }
 window.addEventListener("hashchange",()=>{ const p=(location.hash||"#home").slice(1); page=PAGES.some(x=>x[0]===p)?p:"home"; renderNav(); renderPages(); window.scrollTo(0,0); });
 
@@ -511,6 +523,42 @@ function renderCalendar(){
     <div class="cw">${["전체","KR","US"].map(t=>`<button class="${calRegion===t?"on":""}" onclick="calRegion='${t}';renderCalendar()">${t==="전체"?"전체 지역":t==="KR"?"한국":"미국"}</button>`).join("")}</div>
     <div class="card">${body||'<div class="empty">표시할 일정이 없습니다.</div>'}</div>
     <div class="note">경제지표의 발표·예상·이전 값은 야후 파이낸스 기준이며 단위는 지표마다 다릅니다. 미국 실적 발표는 시가총액 200억 달러 이상만 수집합니다. 한국 공모주 일정은 38커뮤니케이션 표를 읽어 오며, 구조가 바뀌면 비어 있을 수 있습니다. 직접 적을 일정은 calendar.json 에 {"date":"2026-12-10","type":"시장일정","region":"KR","title":"..."} 형식으로 넣으세요.${big?"":""}</div>`;
+}
+
+// ---- 동적자산배분 (allocation.py 결과. 엑셀과 같은 규칙) ----
+let alView="confirmed";
+function renderAlloc(){
+  const el=$("p-alloc"), A=D.alloc;
+  if(!A){ el.innerHTML='<div class="card"><div class="empty">동적자산배분 데이터가 없습니다. collect.py 실행 로그의 [자산배분] 줄을 확인하세요.</div></div>'; return; }
+  const R=A[alView], N=A.names, M=A.money, pct=v=>fmt(v*100,1)+"%";
+  const nm=t=>N[t]||t, man=v=>fmt(v,1)+"만";
+  const mdc=s=>/공격/.test(s.mode)&&!/0%/.test(s.mode)?"m1":/안전|하락|0%/.test(s.mode)?"m2":"";
+  const wrow=(t,w,amt)=>`<div><span class="tk">${t==="CASH"?"현금":t}</span><span class="nm">${nm(t)}</span><span class="bar"><i style="width:${w*100}%"></i></span><span class="pct">${pct(w)}</span>${amt!=null?`<span class="amt">${man(amt)}</span>`:""}</div>`;
+  const cn=s=>s.canary&&s.canary.length?`<div class="cn">기준값: ${s.canary.map(c=>{const k=Object.keys(c).find(x=>x!=="t");return `${c.t} <b class="${cls(c[k])}">${k==="score"?fmt(c[k],2):pc(c[k]*100)}</b>`;}).join(" · ")}</div>`:"";
+  const card=(s,money)=>`<div class="card"><h3>${s.name}<span class="md ${mdc(s)}">${s.mode}</span></h3>${cn(s)}
+    <div class="wl">${s.weights.map(([t,w])=>wrow(t,w,money?w*M.per:null)).join("")||'<div class="empty">계산할 수 없습니다</div>'}</div>
+    <div class="rule">${s.rule}</div></div>`;
+  const run=R.strategies.filter(s=>s.running), etc=R.strategies.filter(s=>!s.running);
+  const sum={}; run.forEach(s=>s.weights.forEach(([t,w])=>{sum[t]=(sum[t]||0)+w*M.per;}));
+  const sumRows=Object.entries(sum).sort((a,b)=>b[1]-a[1]).map(([t,v])=>`<tr><td class="l"><b>${t==="CASH"?"현금":t}</b> <span class="src">${nm(t)}</span></td><td>${pct(v/M.dyn)}</td><td>${man(v)}</td></tr>`).join("");
+  const cols=[["r1","1개월"],["r3","3개월"],["r6","6개월"],["r12","12개월"],["score","스코어"],["ratio","현재가/이평"]];
+  const tbl=R.table.map(x=>`<tr><td class="l"><b>${x.t}</b> <span class="src">${nm(x.t)}</span></td>${cols.map(([k])=>k==="score"?`<td class="${cls(x[k])}">${fmt(x[k],2)}</td>`:k==="ratio"?`<td class="${cls(x[k]-1)}">${fmt(x[k],3)}</td>`:`<td class="${cls(x[k])}">${pc(x[k]*100)}</td>`).join("")}</tr>`).join("");
+  const other=alView==="confirmed"?A.preview:A.confirmed;
+  el.innerHTML=`<div class="post" style="max-width:none">
+    <h1>동적자산배분</h1>
+    <div class="pm">${alView==="confirmed"?`월말 확정 신호 · 기준일 ${kd(R.asof)} (매월 리밸런싱은 이 값으로)`:`오늘 기준 미리보기 · ${kd(R.asof)} 가격으로 이번 달 말을 가정`} · 주가=월말 Open, 이동평균=월말 Adj Close 12개 평균</div>
+    <div class="cw">${[["confirmed","월말 확정"],["preview","오늘 기준 미리보기"]].map(([k,t])=>`<button class="${alView===k?"on":""}" onclick="alView='${k}';renderAlloc()">${t}</button>`).join("")}</div>
+    ${R.missing&&R.missing.length?`<div class="demo">데이터가 빠진 ETF: ${R.missing.join(", ")}</div>`:""}
+    <h2>운용 중인 전략 <span class="meta">총 ${M.total}만원 중 동적자산배분 ${man(M.dyn)} · 전략당 ${man(M.per)}</span></h2>
+    <div class="al">${run.map(s=>card(s,true)).join("")}</div>
+    <h2>합산 매수 목록</h2>
+    <div class="card" style="max-width:520px"><table class="t sum"><tr><th class="l">ETF</th><th>비중</th><th>금액</th></tr>${sumRows}</table></div>
+    <h2>참고 전략</h2>
+    <div class="al">${etc.map(s=>card(s,false)).join("")}</div>
+    <h2>ETF별 지표 <span class="meta">스코어 = 12×1개월 + 4×3개월 + 2×6개월 + 1×12개월</span></h2>
+    <div class="card scroll"><table class="t"><tr><th class="l">ETF</th>${cols.map(([,t])=>`<th>${t}</th>`).join("")}</tr>${tbl}</table></div>
+    <div class="note">투자 판단은 본인 몫입니다. 신호는 야후 파이낸스 일별 데이터로 자동 계산하며, 엑셀 '동적자산배분' 시트와 같은 규칙입니다. ${other&&other.asof?`(다른 보기 기준일: ${kd(other.asof)})`:""}</div>
+  </div>`;
 }
 
 let newsAll=false;

@@ -14,6 +14,8 @@ from pathlib import Path
 import feedparser
 import yfinance as yf
 
+import allocation  # 동적자산배분 신호 (allocation.py)
+
 OUT = Path(__file__).parent / "data.js"
 CAL = Path(__file__).parent / "calendar.json"  # 직접 편집하는 일정 파일
 MAT = Path(__file__).parent / "materials.json"  # 오늘의 핵심재료 3 (직접 작성, 선택)
@@ -686,6 +688,7 @@ def main():
         "news": news(),
         "calendar": cal,
         "calendar_meta": cal_meta,
+        "alloc": allocation.build(),
     }
     OUT.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";",
                    encoding="utf-8")
