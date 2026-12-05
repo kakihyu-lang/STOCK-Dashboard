@@ -1,0 +1,62 @@
+name: update-market-board
+
+on:
+  schedule:
+    - cron: "0 23 * * 0-4"   # 한국시간 평일 08:00 (아침 브리핑)
+    - cron: "0 2 * * 1-5"    # 한국시간 평일 11:00 (오전장, 장중)
+    - cron: "0 9 * * 1-5"    # 한국시간 평일 18:00 (마감)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            sp500_cache.json
+            caps_cache.json
+          key: caches-${{ github.run_id }}
+          restore-keys: caches-
+      - run: pip install yfinance feedparser pykrx holidays requests pandas lxml
+      - name: collect
+        env:
+          KRX_ID: ${{ secrets.KRX_ID }}
+          KRX_PW: ${{ secrets.KRX_PW }}
+        run: |
+          if [ "${{ github.event.schedule }}" = "0 2 * * 1-5" ]; then
+            python collect.py --intraday
+          else
+            python collect.py
+          fi
+      - name: assemble site
+        run: |
+          mkdir site
+          cp index.html data.js site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
