@@ -6,6 +6,10 @@ FRED에 없는 지표(ISM PMI, 한국 수출, 한은 기준금리, OECD 선행�
 import csv
 import datetime as dt
 import io
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import requests
 
@@ -54,18 +58,59 @@ GROUP = {"경기": "경기 — 4계절 그림의 검은 선", "물가": "물가 
          "금리": "금리·유동성", "심리": "심리·위험", "한국": "한국"}
 
 
-def fred(code, start):
+CACHE = Path(__file__).with_name("econ_cache.json")  # 마지막으로 받은 값 (FRED가 막힐 때 사용)
+_MEMO = {}
+_DEAD = {"until": 0.0}  # 연달아 실패하면 잠시 FRED 호출을 멈춘다
+
+
+def http_get(url, budget=20):
+    """응답이 늦게 흘러들어와도 budget 초 안에 반드시 끝나는 GET.
+    (요청을 별도 스레드에서 돌리고 기다리다 포기한다. 남은 스레드는 프로그램이 끝날 때 함께 정리된다.)"""
+    import queue, threading
+    q = queue.Queue()
+
+    def work():
+        try:
+            r = requests.get(url, timeout=(5, 8),
+                             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) market-board"})
+            r.raise_for_status()
+            q.put(r.text)
+        except Exception as e:
+            q.put(e)
+
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        res = q.get(timeout=budget)
+    except queue.Empty:
+        raise TimeoutError(f"{budget}초 안에 응답 없음")
+    if isinstance(res, Exception):
+        raise res
+    return res
+
+
+def fred(code, start=None):
+    start = start or (dt.date.today() - dt.timedelta(days=800)).isoformat()
+    if code in _MEMO:
+        return _MEMO[code]
+    if time.time() < _DEAD["until"]:
+        raise RuntimeError("FRED 응답 없음 (건너뜀)")
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}&cosd={start}"
-    r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0 market-board"})
-    r.raise_for_status()
+    try:
+        text = http_get(url)
+    except Exception:
+        _DEAD["n"] = _DEAD.get("n", 0) + 1
+        if _DEAD["n"] >= 3:                 # 3번 실패하면 이번 실행에서는 더 묻지 않음
+            _DEAD["until"] = time.time() + 3600
+        raise
     out = []
-    for row in csv.DictReader(io.StringIO(r.text)):
+    for row in csv.DictReader(io.StringIO(text)):
         d = row.get("observation_date") or row.get("DATE")
         v = (row.get(code) or "").strip()
         if d and v and v != ".":
             out.append((d, float(v)))
     if not out:
         raise ValueError("빈 응답")
+    _MEMO[code] = out
     return out
 
 
@@ -122,26 +167,49 @@ def _r(x, n=3):
 
 
 def build():
-    start = (dt.date.today() - dt.timedelta(days=800)).isoformat()
+    t0 = time.time()
+    try:
+        cache = json.loads(CACHE.read_text(encoding="utf-8"))
+    except Exception:
+        cache = {}
+    codes = [x[2] for x in SERIES]
+    with ThreadPoolExecutor(6) as ex:          # 동시에 받아서 시간 단축
+        got = dict(zip(codes, ex.map(lambda c: _try(c), codes)))
     rows, fails = [], []
     for cat, name, code, kind, unit, when, how, bad in SERIES:
         row = {"cat": cat, "name": name, "unit": unit, "when": when, "how": how, "bad_up": bad,
                "src": "FRED " + code, "code": code, "freq": kind}
+        obs = got[code]
         try:
-            d, v, p1, p3, trail = transform(kind, fred(code, start))
+            if isinstance(obs, Exception):
+                raise obs
+            d, v, p1, p3, trail = transform(kind, obs)
             if code == "ICSA":  # 건 → 천 건
                 v, p1, p3, trail = [None if x is None else x / 1000 for x in (v, p1, p3)] + [[x / 1000 for x in trail]]
             row.update(date=d, v=_r(v), p1=_r(p1), p3=_r(p3), trail=[_r(x) for x in trail])
-        except Exception as e:  # 하나가 실패해도 나머지는 계속
+            cache[code] = row
+        except Exception as e:  # 실패하면 지난번 값을 쓴다
             fails.append(code)
-            row.update(date=None, v=None, p1=None, p3=None, trail=[], error=str(e))
+            row = dict(cache[code], stale=True) if code in cache else dict(row, date=None, v=None, p1=None, p3=None, trail=[], error=str(e))
         rows.append(row)
     for cat, name, d, v, p1, p3, unit, when, how, bad, src in MANUAL:
         rows.append({"cat": cat, "name": name, "date": d, "v": v, "p1": p1, "p3": p3, "unit": unit,
                      "when": when, "how": how, "bad_up": bad, "src": src + " (수동 입력)", "trail": [], "manual": True})
     rows.sort(key=lambda r: (ORDER.index(r["cat"]), 0 if r["name"].startswith("ISM") else 1))  # ISM은 경기 맨 위
-    print(f"[경제지표] {len(rows)}개, FRED 실패 {fails or '없음'}")
+    try:
+        CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    print(f"[경제지표] {len(rows)}개, FRED 실패 {fails or '없음'}, {time.time() - t0:.0f}초")
     return {"rows": rows, "groups": GROUP, "fails": fails}
+
+
+def _try(code):
+    try:
+        return fred(code)
+    except Exception as e:
+        print(f"[경제지표] {code} 실패: {e}")
+        return e
 
 
 if __name__ == "__main__":

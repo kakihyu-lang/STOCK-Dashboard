@@ -247,18 +247,8 @@ SEASONS = [  # (이름, 물가·경기, 투자 자산)  — 엑셀 그대로
 
 
 def _fred(ids):
-    import csv, io, requests
-    url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + ",".join(ids)
-    r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0 market-board"})
-    r.raise_for_status()
-    out = {i: {} for i in ids}
-    for row in csv.DictReader(io.StringIO(r.text)):
-        d = row.get("observation_date") or row.get("DATE")
-        for i in ids:
-            v = (row.get(i) or "").strip()
-            if v and v != ".":
-                out[i][d[:7]] = float(v)
-    return out
+    import econ  # 시간 제한·캐시가 있는 FRED 함수를 같이 쓴다
+    return {i: {d[:7]: v for d, v in econ.fred(i)} for i in ids}
 
 
 def _shift(ym, k):

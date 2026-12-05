@@ -584,7 +584,7 @@ function renderEcon(){
   let html="", cat="";
   E.rows.forEach(r=>{
     if(r.cat!==cat){ cat=r.cat; html+=`<tr class="g"><td colspan="7">${E.groups[cat]||cat}</td></tr>`; }
-    html+=`<tr><td>${r.name}${r.manual?'<span class="mn">수동</span>':""}<div class="w">${dd(r)} · ${r.when}</div></td>
+    html+=`<tr><td>${r.name}${r.manual?'<span class="mn">수동</span>':""}${r.stale?'<span class="mn">지난 값</span>':""}<div class="w">${dd(r)} · ${r.when}</div></td>
       <td><b>${v(r,r.v)}</b></td><td class="hm">${v(r,r.p1)}</td><td class="hm">${v(r,r.p3)}</td><td>${ch(r)}</td>
       <td>${spark(r.trail)}</td><td class="hw hm">${r.how}${r.bad_up?" <span class=\"w\">(상승이 부담)</span>":""}</td></tr>`;
   });
