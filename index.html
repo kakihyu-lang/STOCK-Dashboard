@@ -131,7 +131,7 @@
   <div id="p-calendar" class="post" hidden></div>
   <div id="p-alloc" hidden></div>
 </div>
-<script src="data.js"></script>
+<script>/* 폰 브라우저가 예전 data.js 를 재사용하지 않도록 매번 새로 받는다 */document.write('<script src="data.js?v='+Date.now()+'"><\/script>');</script>
 <script>
 const D = window.DATA || {indices:[],watch:[],news:[],calendar:[]};
 let region = "ALL";
