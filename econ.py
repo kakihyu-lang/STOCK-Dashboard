@@ -54,9 +54,9 @@ MANUAL = [
      "100 위·상승이면 확장. 코스피를 몇 달 앞서는 경향", False, "OECD"),
 ]
 
-ORDER = ["경기", "물가", "금리", "심리", "한국"]
+ORDER = ["경기", "물가", "금리", "심리", "엔캐리", "한국"]
 GROUP = {"경기": "경기 — 4계절 그림의 검은 선", "물가": "물가 — 4계절 그림의 주황 점선",
-         "금리": "금리·유동성", "심리": "심리·위험", "한국": "한국"}
+         "금리": "금리·유동성", "심리": "심리·위험", "엔캐리": "엔캐리 (일본 금리)", "한국": "한국"}
 
 
 CACHE = Path(__file__).with_name("econ_cache.json")  # 마지막으로 받은 값 (FRED가 막힐 때 사용)
@@ -153,6 +153,137 @@ def fred(code, start=None):
     raise RuntimeError(" / ".join(errs))
 
 
+# ---- 일본 국채 2년물 (일본 재무성 국채금리 CSV, 매일 갱신) ----
+MOF = "https://www.mof.go.jp/jgbs/reference/interest_rate/"
+
+
+def _era(label):
+    """'R8.12.3' → '2026-12-03'  (S=쇼와, H=헤이세이, R=레이와)"""
+    import re
+    m = re.match(r"([SHR])(\d+)\.(\d+)\.(\d+)", label.strip())
+    if not m:
+        return None
+    base = {"S": 1925, "H": 1988, "R": 2018}[m.group(1)]
+    return f"{base + int(m.group(2)):04d}-{int(m.group(3)):02d}-{int(m.group(4)):02d}"
+
+
+def parse_jgb(text, col="2年"):
+    lines = [l.split(",") for l in text.splitlines()]
+    head = next(l for l in lines if l and l[0].strip() == "基準日")
+    i = head.index(col)
+    out = []
+    for l in lines:
+        if len(l) > i and l[0][:1] in "SHR":
+            d = _era(l[0])
+            try:
+                if d:
+                    out.append((d, float(l[i])))
+            except ValueError:  # '-' 등 결측
+                pass
+    return out
+
+
+def _get_sjis(url):
+    """shift-jis CSV 를 시간 제한 안에서 받는다."""
+    import queue, threading
+    q = queue.Queue()
+
+    def work():
+        try:
+            r = requests.get(url, timeout=(5, 15), headers={"User-Agent": "Mozilla/5.0 market-board"})
+            r.raise_for_status()
+            q.put(r.content.decode("shift-jis", "replace"))
+        except Exception as ex:
+            q.put(ex)
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        res = q.get(timeout=30)
+    except queue.Empty:
+        raise TimeoutError("재무성 응답 없음")
+    if isinstance(res, Exception):
+        raise res
+    return res
+
+
+def jgb2y():
+    if "JGB2Y" in _MEMO:
+        return _MEMO["JGB2Y"]
+    # 과거 전체(전월 말까지) + 이번 달 파일을 합친다
+    cutoff = (dt.date.today() - dt.timedelta(days=800)).isoformat()
+    rows = parse_jgb(_get_sjis(MOF + "data/jgbcm_all.csv")) + parse_jgb(_get_sjis(MOF + "jgbcm.csv"))
+    out = sorted({d: v for d, v in rows if d >= cutoff}.items())
+    if not out:
+        raise ValueError("일본 국채 데이터 없음")
+    _MEMO["JGB2Y"] = out
+    return out
+
+
+
+# ---- 일본 정책금리 (일본은행이 매 영업일 공개하는 무담보 콜금리 O/N 평균 → 0.25%p 단위로 맞춤) ----
+BOJ = "https://www.boj.or.jp/en/statistics/market/short/mutan/"
+BOJ_FALLBACK = (1.25, "2026-10-30")   # 콜금리를 못 받을 때 쓰는 값 (BOJ 인상 때 고치면 됨)
+
+
+def _bytes(url):
+    import queue, threading
+    q = queue.Queue()
+
+    def work():
+        try:
+            r = requests.get(url, timeout=(5, 15), headers={"User-Agent": "Mozilla/5.0 market-board"})
+            r.raise_for_status()
+            q.put(r.content)
+        except Exception as ex:
+            q.put(ex)
+    threading.Thread(target=work, daemon=True).start()
+    try:
+        res = q.get(timeout=30)
+    except queue.Empty:
+        raise TimeoutError("일본은행 응답 없음")
+    if isinstance(res, Exception):
+        raise res
+    return res
+
+
+def parse_call_xlsx(data):
+    """일본은행 일별 콜금리 xlsx 에서 '평균' 값(C10)을 꺼낸다. (openpyxl 없이 표준 라이브러리만 사용)"""
+    import re, zipfile
+    z = zipfile.ZipFile(io.BytesIO(data))
+    sheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    m = re.search(r'<(?:\w+:)?c r="C10"[^>]*>\s*<(?:\w+:)?v>([^<]+)</(?:\w+:)?v>', sheet)
+    if not m:
+        raise ValueError("평균 콜금리 칸을 찾지 못함")
+    return float(m.group(1))
+
+
+def _call_on(day):
+    """day 이전 가장 가까운 영업일의 (날짜, 평균 콜금리). 휴일이면 하루씩 거슬러 올라간다."""
+    for k in range(8):
+        d = day - dt.timedelta(days=k)
+        if d.weekday() >= 5:
+            continue
+        for kind in ("md/%d/md%s.xlsx" % (d.year, d.strftime("%Y%m%d")), "mp/mp%s.xlsx" % d.strftime("%Y%m%d")):
+            try:
+                return d, parse_call_xlsx(_bytes(BOJ + "d_release/" + kind))
+            except Exception:
+                continue
+    raise ValueError("콜금리 파일 없음")
+
+
+def boj_policy():
+    """(기준일, 현재, 약 1개월 전, 약 3개월 전) — 콜금리를 0.25%p 단위로 반올림한 정책금리."""
+    snap = lambda v: round(v * 4) / 4
+    today = dt.date.today()
+    d0, v0 = _call_on(today)
+    past = []
+    for days in (30, 91):                      # 옛날 파일이 없으면 그 칸만 비워 둔다
+        try:
+            past.append(snap(_call_on(today - dt.timedelta(days=days))[1]))
+        except Exception:
+            past.append(None)
+    return d0.isoformat(), snap(v0), past[0], past[1], v0
+
+
 def _ym(d): return d[:7]
 
 
@@ -231,6 +362,41 @@ def build():
             fails.append(code)
             row = dict(cache[code], stale=True) if code in cache else dict(row, date=None, v=None, p1=None, p3=None, trail=[], error=str(e))
         rows.append(row)
+    # 일본 2년물, 미·일 2년 금리차 (재무성 + 미국 2년물)
+    try:
+        jp = jgb2y()
+        us = dict(got.get("DGS2") if not isinstance(got.get("DGS2"), Exception) and got.get("DGS2") else [])
+        for nm, series, when, how, bad, src in (
+            ("일본 2년 국채금리", jp, "매일", "BOJ 금리 인상 기대가 반영됨. 오르면 엔캐리 매력이 줄어듦", False, "일본 재무성"),
+            ("미·일 2년 금리차", [(d, us[d] - v) for d, v in jp if d in us], "매일",
+             "좁혀질수록 엔캐리 매력 감소 (엔 강세·청산 압력)", False, "미국 2년물 − 일본 2년물"),
+        ):
+            if not series:
+                continue
+            d, v, p1, p3, trail = transform("daily", series)
+            row = {"cat": "엔캐리", "name": nm, "unit": "%p" if "차" in nm else "%", "when": when, "how": how,
+                   "bad_up": bad, "src": src, "code": "JP2Y", "freq": "daily",
+                   "date": d, "v": _r(v), "p1": _r(p1), "p3": _r(p3), "trail": [_r(x) for x in trail]}
+            rows.append(row)
+            cache["JP:" + nm] = row
+    except Exception as ex:
+        print("[경제지표] 일본 2년물 실패:", ex)
+        fails.append("JP2Y")
+        rows += [dict(cache[k], stale=True) for k in ("JP:일본 2년 국채금리", "JP:미·일 2년 금리차") if k in cache]
+    # 일본 정책금리 (자동, 실패하면 BOJ_FALLBACK)
+    pol = dict(cat="엔캐리", name="일본 정책금리 (BOJ)", unit="%", when="BOJ 회의 연 8회",
+               how="금리 인상은 엔캐리 청산 요인. 무담보 콜금리(O/N)를 0.25%p 단위로 맞춘 값", bad_up=True,
+               code="BOJ", freq="daily", trail=[])
+    try:
+        d, v, p1, p3, raw = boj_policy()
+        pol.update(date=d, v=v, p1=p1, p3=p3, src=f"일본은행 무담보 콜금리 {raw:.3f}%")
+        cache["BOJ"] = pol
+    except Exception as ex:
+        print("[경제지표] 일본 정책금리 실패:", ex)
+        fails.append("BOJ")
+        pol = dict(cache["BOJ"], stale=True) if "BOJ" in cache else dict(
+            pol, date=BOJ_FALLBACK[1], v=BOJ_FALLBACK[0], p1=BOJ_FALLBACK[0], p3=None, manual=True, src="일본은행 (수동 값)")
+    rows.append(pol)
     for cat, name, d, v, p1, p3, unit, when, how, bad, src in MANUAL:
         rows.append({"cat": cat, "name": name, "date": d, "v": v, "p1": p1, "p3": p3, "unit": unit,
                      "when": when, "how": how, "bad_up": bad, "src": src + " (수동 입력)", "trail": [], "manual": True})
