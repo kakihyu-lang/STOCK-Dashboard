@@ -564,6 +564,42 @@ function seasonBlock(S){
     <div class="card ssn">${seasonSvg(S)}${why}</div>`;
 }
 
+// ---- 엔캐리 청산 위험 점수 (yen_carry.py 결과) ----
+function carryBlock(C){
+  if(!C) return "";
+  if(C.error||C.score==null) return `<h2>엔캐리 청산 위험 점수</h2><div class="card"><div class="note">가격 데이터를 받지 못해 계산하지 못했습니다. 다음 갱신 때 다시 시도합니다.</div></div>`;
+  const col=x=>x>=60?"#e03131":x>=35?"#f08c00":"#2f9e44";
+  const bar=(x,h)=>`<div style="position:relative;height:${h}px;border-radius:${h/2}px;background:linear-gradient(90deg,#2f9e44 0 35%,#f08c00 35% 60%,#e03131 60% 100%);opacity:.28"></div>`;
+  const parts=C.parts.map(p=>`<div style="display:grid;grid-template-columns:118px 1fr 30px;gap:8px;align-items:center;margin:7px 0;font-size:13px">
+      <span style="white-space:nowrap">${p.name}<span class="w"> ${p.weight}%</span></span>
+      <span style="background:var(--line,#e9ecef);border-radius:4px;height:8px;display:block"><i style="display:block;height:8px;border-radius:4px;width:${p.score}%;background:${col(p.score)}"></i></span>
+      <b style="text-align:right">${p.score}</b>
+      <span class="w" style="grid-column:1/4;margin-top:-4px">${p.text}</span></div>`).join("");
+  const ev=(C.events||[]).map(e=>`<tr><td style="text-align:left;white-space:nowrap">${e.date.slice(2).replace(/-/g,".")}</td><td style="text-align:left">${e.name}</td><td style="text-align:right"><b style="color:${col(e.score)}">${e.score}점</b> <span class="w">${e.label}</span></td></tr>`).join("");
+  let line="";
+  const H=C.history||[];
+  if(H.length>2){
+    const W=640,Ht=120,x=i=>10+i/(H.length-1)*(W-20),y=v=>Ht-8-v/100*(Ht-16);
+    line=`<svg viewBox="0 0 ${W} ${Ht}" style="width:100%;height:auto;margin-top:8px">
+      <rect x="10" y="${y(100)}" width="${W-20}" height="${y(60)-y(100)}" fill="#e03131" opacity=".08"/>
+      <rect x="10" y="${y(60)}" width="${W-20}" height="${y(35)-y(60)}" fill="#f08c00" opacity=".08"/>
+      <polyline fill="none" stroke="var(--ink)" stroke-width="1.6" points="${H.map((p,i)=>x(i).toFixed(1)+","+y(p[1]).toFixed(1)).join(" ")}"/>
+      <text x="12" y="12" class="sub" font-size="10" fill="var(--sub)">${H[0][0].slice(2,7).replace("-",".")}</text>
+      <text x="${W-10}" y="12" text-anchor="end" font-size="10" fill="var(--sub)">${H[H.length-1][0].slice(2,7).replace("-",".")}</text></svg>
+      <div class="w">최근 2년 점수 흐름 (주 1회, 시간 지날수록 오른쪽). 일부 지표(포지션·금리차)는 과거 값이 없어 최근 점수와 기준이 조금 다릅니다.</div>`;
+  }
+  return `<h2>엔캐리 청산 위험 점수 <span class="meta">${C.asof.slice(2).replace(/-/g,".")} 기준 · 엔·달러 ${C.usdjpy}</span></h2>
+    <div class="card">
+      <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:38px;color:${col(C.score)}">${C.score}</b><span>/ 100</span><b style="font-size:17px;color:${col(C.score)}">${C.label}</b></div>
+      <div style="position:relative;margin:8px 0 14px">${bar(C.score,10)}<i style="position:absolute;top:-3px;left:calc(${C.score}% - 2px);width:4px;height:16px;background:var(--ink);border-radius:2px"></i></div>
+      ${parts}
+      ${C.missing&&C.missing.length?`<div class="note">이번에 계산하지 못한 지표: ${C.missing.join(", ")} (나머지로 가중치를 다시 나눠 계산)</div>`:""}
+      <table class="ec" style="margin-top:12px"><thead><tr><th style="text-align:left">과거 사례(같은 방식으로 계산)</th><th></th><th>점수</th></tr></thead><tbody>${ev}</tbody></table>
+      ${line}
+      <div class="note">엔캐리 규모를 직접 재는 통계는 없어서, 청산이 일어나기 쉬운 조건 5가지를 점수로 만든 <b>참고용 경험 규칙</b>입니다. 예측이 아니며, 점수가 높아도 급락이 오지 않을 수 있고 낮아도 다른 이유로 하락할 수 있습니다. 35점 이상 주의, 60점 이상 청산 진행 가능성.</div>
+    </div>`;
+}
+
 // ---- 주요 경제지표 (econ.py 결과) ----
 function spark(a){
   if(!a||a.length<2) return "";
@@ -591,6 +627,7 @@ function renderEcon(){
   el.innerHTML=`<h1>주요 경제지표</h1>
     <div class="note" style="margin:4px 0 14px">미국 지표는 FRED에서 자동 갱신 · '수동' 표시는 econ.py 의 MANUAL 값 · ▲▼는 3개월 전 대비</div>
     ${D.alloc?seasonBlock(D.alloc.season):""}
+    ${carryBlock(D.carry)}
     <h2>지표 요약</h2>
     <div class="card"><table class="ec"><thead><tr><th>지표</th><th>최근</th><th class="hm">1개월 전</th><th class="hm">3개월 전</th><th>3개월 변화</th><th>흐름</th><th class="hm" style="text-align:left">보는 법</th></tr></thead><tbody>${html}</tbody></table>
     ${E.fails&&E.fails.length?`<div class="note">이번에 받지 못한 지표: ${E.fails.join(", ")}${E.key?" (다음 갱신 때 다시 시도)":" — GitHub Secrets 에 FRED_API_KEY 를 넣으면 받아옵니다"}</div>`:""}

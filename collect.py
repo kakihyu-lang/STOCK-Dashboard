@@ -16,6 +16,7 @@ import yfinance as yf
 
 import allocation  # 동적자산배분 신호 (allocation.py)
 import econ  # 주요 경제지표 (econ.py)
+import yen_carry  # 엔캐리 청산 위험 점수
 
 OUT = Path(__file__).parent / "data.js"
 CAL = Path(__file__).parent / "calendar.json"  # 직접 편집하는 일정 파일
@@ -666,6 +667,13 @@ def collect_calendar():
     return items, {"start": start.isoformat(), "end": end.isoformat(), "counts": counts}
 
 
+def _spread(e):
+    for r in (e or {}).get("rows", []):
+        if r.get("name") == "미·일 2년 금리차" and r.get("v") is not None and r.get("p3") is not None:
+            return (r["v"], r["p3"])
+    return None
+
+
 def main():
     kr = heatmap_kr()
     if kr:
@@ -677,6 +685,7 @@ def main():
     hm = {"KR": hm_kr, "US": hm_us}
     meta = {"KR": kr_note, "US": us_note}
     cal, cal_meta = collect_calendar()
+    _econ = econ.build()
     data = {
         "demo": False,
         "updated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -690,7 +699,8 @@ def main():
         "calendar": cal,
         "calendar_meta": cal_meta,
         "alloc": allocation.build(),
-        "econ": econ.build(),
+        "econ": _econ,
+        "carry": yen_carry.build(_spread(_econ)),
     }
     OUT.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";",
                    encoding="utf-8")
