@@ -248,7 +248,9 @@ SEASONS = [  # (이름, 물가·경기, 투자 자산)  — 엑셀 그대로
 
 def _fred(ids):
     import econ  # 시간 제한·캐시가 있는 FRED 함수를 같이 쓴다
-    return {i: {d[:7]: v for d, v in econ.fred(i)} for i in ids}
+    import datetime as dt
+    start = (dt.date.today() - dt.timedelta(days=1750)).isoformat()   # 4계절 3년 궤적 + 12개월 전년비용
+    return {i: {d[:7]: v for d, v in econ.fred(i, start)} for i in ids}
 
 
 def _shift(ym, k):
@@ -286,7 +288,7 @@ def season():
         cpi, cf = f["CPIAUCSL"], f["CFNAIMA3"]
         months = sorted(m for m in cf if m in cpi or _shift(m, 1) in cpi)
         pts = []
-        for ym in months[-8:]:
+        for ym in months[-37:]:
             y0, y1 = _cpi_yoy(cpi, _shift(ym, -LAG)), _cpi_yoy(cpi, ym)
             g0, g1 = cf.get(_shift(ym, -LAG)), cf.get(ym)
             if None in (y0, y1, g0, g1):
@@ -298,6 +300,7 @@ def season():
             raise ValueError("계산할 달이 없음")
         res.update(pts[-1])
         res["trail"] = [x["phase"] for x in pts[-5:-1]]
+        res["hist"] = [[x["ym"], x["phase"]] for x in pts]          # 최근 3년 월별 위치
         res["source"] = "FRED: CPIAUCSL, CFNAIMA3"
     except Exception as e:
         print("[4계절] FRED 실패:", e)

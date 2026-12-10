@@ -543,13 +543,31 @@ function seasonSvg(S){
       <text class="b" x="${x+37.5}" y="48" text-anchor="middle">${s.name}</text><text class="sub" x="${x+37.5}" y="66" text-anchor="middle">${s.cond}</text>
       ${s.assets.map((a,j)=>`<text x="${x+37.5}" y="${242+j*17}" text-anchor="middle" class="${on?"b":"sub"}" style="${on?"font-size:12px":""}">${a}</text>`).join("")}`;}).join("");
   const p=S.phase, mx=has?X(p):0, my=has?g(p):0;
+  // 지난 3년 궤적: 월별 점(오래될수록 연하게) + 3·6·9·12월 이름표
+  const H=(S.hist||[]).filter(h=>h[1]!=null);
+  let trail="";
+  if(H.length>1){
+    const n=H.length, pts=H.map(h=>[X(h[1]),g(h[1])]);
+    let seg=[],segs=[];
+    H.forEach((h,i)=>{ if(i&&Math.abs(h[1]-H[i-1][1])>1){segs.push(seg);seg=[];} seg.push(i); }); segs.push(seg);
+    trail=segs.filter(a=>a.length>1).map(a=>`<polyline points="${a.map(i=>pts[i].map(v=>v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="#e03131" stroke-opacity=".28" stroke-width="1.2"/>`).join("")
+      +pts.map((q,i)=>i<n-1?`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${[3,6,9,12].includes(+H[i][0].slice(5))?3.6:1.8}" fill="#e03131" fill-opacity="${(.15+.6*i/(n-1)).toFixed(2)}"/>`:"").join("");
+    let k=0;
+    H.forEach((h,i)=>{ if(i<n-3&&[3,6,9,12].includes(+h[0].slice(5))){
+      const side=(k++%2===0)?1:-1, ph=h[1];
+      let nx=55*Math.PI*Math.cos(ph*Math.PI), ny=150; const L=Math.hypot(nx,ny); nx/=L; ny/=L;   // 곡선의 법선(아래쪽)
+      const tx=pts[i][0]+side*15*nx, ty=pts[i][1]+side*15*ny;
+      trail+=`<line x1="${pts[i][0].toFixed(1)}" y1="${pts[i][1].toFixed(1)}" x2="${(pts[i][0]+side*9*nx).toFixed(1)}" y2="${(pts[i][1]+side*9*ny).toFixed(1)}" stroke="var(--sub)" stroke-width=".6"/>`;
+      trail+=`<text x="${tx.toFixed(1)}" y="${(ty+3).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="var(--ink)">${h[0].slice(2,4)}.${+h[0].slice(5)}(${k})</text>`; } });
+  }
   return `<svg viewBox="0 0 380 372" role="img" aria-label="경기 4계절과 현재 위치">${bands}
     <line x1="40" y1="150" x2="340" y2="150" stroke="var(--line)"/>
     <line x1="40" y1="222" x2="340" y2="222" stroke="var(--line)"/>
     <path d="${path(f)}" fill="none" stroke="#e8590c" stroke-width="1.5" stroke-dasharray="5 4"/>
     <path d="${path(g)}" fill="none" stroke="var(--ink)" stroke-width="2"/>
+    ${trail}
     ${has?`<circle cx="${mx}" cy="${my}" r="6" fill="#e03131" stroke="var(--card)" stroke-width="2"/>
-      <text class="b" x="${mx+9}" y="${Math.max(78,my-9)}">지금</text>`:""}
+      <text class="b" x="${mx>260?mx+4:mx+9}" text-anchor="${mx>260?"end":"start"}" y="${mx>260?my+19:Math.max(78,my-9)}">지금</text>`:""}
     <line x1="60" y1="352" x2="84" y2="352" stroke="var(--ink)" stroke-width="2"/><text class="sub" x="90" y="356">경기</text>
     <line x1="140" y1="352" x2="164" y2="352" stroke="#e8590c" stroke-width="1.5" stroke-dasharray="5 4"/><text class="sub" x="170" y="356">물가</text>
     ${has?`<circle cx="230" cy="352" r="5" fill="#e03131"/><text class="sub" x="240" y="356">${S.ym?(+S.ym.slice(2,4))+"년 "+(+S.ym.slice(5))+"월":"수동 설정"}</text>`:""}
@@ -560,7 +578,7 @@ function seasonBlock(S){
   const why=S.phase==null?`<div class="note">경제지표(FRED)를 받지 못해 위치를 표시하지 못했습니다.</div>`
     :S.manual?`<div class="note">allocation.py 의 SEASON_OVERRIDE 로 직접 정한 위치입니다.</div>`
     :`<div class="note">${kd(S.ym+"-01").replace(/ 1일$/,"")} 기준 · 물가: CPI 전년비 ${fmt(S.cpi,1)}% (3개월 전보다 <b class="${cls(S.cpi_chg)}">${S.cpi_chg>0?"+":""}${fmt(S.cpi_chg,2)}%p</b>) · 경기: 시카고 연은 경기지수(CFNAI 3개월 평균) ${fmt(S.cfnai,2)} (3개월 전보다 <b class="${cls(S.cfnai_chg)}">${S.cfnai_chg>0?"+":""}${fmt(S.cfnai_chg,2)}</b>). 물가가 오르고 경기가 꺾이면 가을, 둘 다 내리면 겨울처럼 방향으로 위치를 정합니다. 경제지표는 한두 달 늦게 나옵니다.</div>`;
-  return `<h2>경기 4계절 <span class="meta">지금은 <b>${S.name||"-"}</b> · 아래 자산이 엑셀의 계절별 투자 대상</span></h2>
+  return `<h2>경기 4계절 <span class="meta">지금은 <b>${S.name||"-"}</b> · 아래 자산이 엑셀의 계절별 투자 대상 · 연한 점은 지난 3년의 월별 위치(괄호 숫자는 시간 순서, 1이 가장 오래됨)</span></h2>
     <div class="card ssn">${seasonSvg(S)}${why}</div>`;
 }
 

@@ -122,9 +122,10 @@ def _yahoo(code, start):
 
 
 def fred(code, start=None):
+    mk = code if start is None else f"{code}@{start}"      # 기간이 다르면 따로 기억
     start = start or (dt.date.today() - dt.timedelta(days=800)).isoformat()
-    if code in _MEMO:
-        return _MEMO[code]
+    if mk in _MEMO:
+        return _MEMO[mk]
     key = os.environ.get("FRED_API_KEY", "").strip()
     errs = []
     if time.time() >= _DEAD["until"]:
@@ -133,7 +134,7 @@ def fred(code, start=None):
                 http_get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={code}&cosd={start}"), code)
             if not out:
                 raise ValueError("빈 응답")
-            _MEMO[code] = out
+            _MEMO[mk] = out
             return out
         except Exception as e:
             errs.append(f"FRED {e}")
@@ -146,7 +147,7 @@ def fred(code, start=None):
         try:
             out = _yahoo(code, start)
             if out:
-                _MEMO[code] = out
+                _MEMO[mk] = out
                 return out
         except Exception as e:
             errs.append(f"야후 {e}")
