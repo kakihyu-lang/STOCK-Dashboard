@@ -8,8 +8,15 @@ index.html 과 같은 폴더에 data.js 가 만들어진다. index.html 을 열�
 평일 아침/마감 후에 작업 스케줄러(Windows) 또는 cron 으로 돌리면 자동 갱신된다.
 """
 import json
+import os
+import time
 import datetime as dt
 from pathlib import Path
+
+# GitHub 서버는 UTC 라서 '업데이트 시각'과 '오늘 날짜'가 어긋난다 → 한국시간으로 고정
+os.environ["TZ"] = "Asia/Seoul"
+if hasattr(time, "tzset"):
+    time.tzset()
 
 import feedparser
 import yfinance as yf
