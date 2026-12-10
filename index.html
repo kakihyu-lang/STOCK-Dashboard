@@ -626,7 +626,6 @@ function renderEcon(){
   });
   el.innerHTML=`<h1>주요 경제지표</h1>
     <div class="note" style="margin:4px 0 14px">미국 지표는 FRED에서 자동 갱신 · '수동' 표시는 econ.py 의 MANUAL 값 · ▲▼는 3개월 전 대비</div>
-    ${D.alloc?seasonBlock(D.alloc.season):""}
     ${carryBlock(D.carry)}
     <h2>지표 요약</h2>
     <div class="card"><table class="ec"><thead><tr><th>지표</th><th>최근</th><th class="hm">1개월 전</th><th class="hm">3개월 전</th><th>3개월 변화</th><th>흐름</th><th class="hm" style="text-align:left">보는 법</th></tr></thead><tbody>${html}</tbody></table>
