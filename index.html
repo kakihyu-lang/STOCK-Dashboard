@@ -543,22 +543,24 @@ function seasonSvg(S){
       <text class="b" x="${x+37.5}" y="48" text-anchor="middle">${s.name}</text><text class="sub" x="${x+37.5}" y="66" text-anchor="middle">${s.cond}</text>
       ${s.assets.map((a,j)=>`<text x="${x+37.5}" y="${242+j*17}" text-anchor="middle" class="${on?"b":"sub"}" style="${on?"font-size:12px":""}">${a}</text>`).join("")}`;}).join("");
   const p=S.phase, mx=has?X(p):0, my=has?g(p):0;
-  // 지난 3년 궤적: 월별 점(오래될수록 연하게) + 3·6·9·12월 이름표
+  // 3개월 전 · 지금 · 3개월 후(추세 연장) 세 점만 표시
   const H=(S.hist||[]).filter(h=>h[1]!=null);
   let trail="";
-  if(H.length>1){
-    const n=H.length, pts=H.map(h=>[X(h[1]),g(h[1])]);
-    let seg=[],segs=[];
-    H.forEach((h,i)=>{ if(i&&Math.abs(h[1]-H[i-1][1])>1){segs.push(seg);seg=[];} seg.push(i); }); segs.push(seg);
-    trail=segs.filter(a=>a.length>1).map(a=>`<polyline points="${a.map(i=>pts[i].map(v=>v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="#e03131" stroke-opacity=".28" stroke-width="1.2"/>`).join("")
-      +pts.map((q,i)=>i<n-1?`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${[3,6,9,12].includes(+H[i][0].slice(5))?3.6:1.8}" fill="#e03131" fill-opacity="${(.15+.6*i/(n-1)).toFixed(2)}"/>`:"").join("");
-    let k=0;
-    H.forEach((h,i)=>{ if(i<n-3&&[3,6,9,12].includes(+h[0].slice(5))){
-      const side=(k++%2===0)?1:-1, ph=h[1];
-      let nx=55*Math.PI*Math.cos(ph*Math.PI), ny=150; const L=Math.hypot(nx,ny); nx/=L; ny/=L;   // 곡선의 법선(아래쪽)
-      const tx=pts[i][0]+side*15*nx, ty=pts[i][1]+side*15*ny;
-      trail+=`<line x1="${pts[i][0].toFixed(1)}" y1="${pts[i][1].toFixed(1)}" x2="${(pts[i][0]+side*9*nx).toFixed(1)}" y2="${(pts[i][1]+side*9*ny).toFixed(1)}" stroke="var(--sub)" stroke-width=".6"/>`;
-      trail+=`<text x="${tx.toFixed(1)}" y="${(ty+3).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="var(--ink)">${h[0].slice(2,4)}.${+h[0].slice(5)}(${k})</text>`; } });
+  if(H.length>=4){
+    const n=H.length, now=H[n-1], ago=H[n-4];
+    let fp=now[1]+(now[1]-ago[1]); while(fp>=1.5) fp-=2; while(fp<-0.5) fp+=2;
+    const fym=(()=>{let y=+now[0].slice(0,4), m=+now[0].slice(5)+3; if(m>12){m-=12;y++;} return String(y).slice(2)+"."+m;})();
+    const P=(ph)=>[X(ph),g(ph)];
+    const pa=P(ago[1]), pn=P(now[1]), pf=P(fp);
+    const norm=(ph,side,d)=>{ let nx=55*Math.PI*Math.cos(ph*Math.PI), ny=150; const L=Math.hypot(nx,ny); return [side*d*nx/L, side*d*ny/L]; };
+    const lab=(pt,ph,side,t1,t2)=>{ const o=norm(ph,side,17); return `<text x="${(pt[0]+o[0]).toFixed(1)}" y="${(pt[1]+o[1]-2).toFixed(1)}" text-anchor="middle" font-size="10" fill="var(--ink)">${t1}</text><text x="${(pt[0]+o[0]).toFixed(1)}" y="${(pt[1]+o[1]+10).toFixed(1)}" text-anchor="middle" font-size="9" fill="var(--sub)">${t2}</text>`; };
+    const jumpA=Math.abs(now[1]-ago[1])>1, jumpF=Math.abs(fp-now[1])>1;
+    trail=(jumpA?"":`<line x1="${pa[0].toFixed(1)}" y1="${pa[1].toFixed(1)}" x2="${pn[0].toFixed(1)}" y2="${pn[1].toFixed(1)}" stroke="#e03131" stroke-opacity=".45" stroke-width="1.6"/>`)
+      +(jumpF?"":`<line x1="${pn[0].toFixed(1)}" y1="${pn[1].toFixed(1)}" x2="${pf[0].toFixed(1)}" y2="${pf[1].toFixed(1)}" stroke="#e03131" stroke-opacity=".6" stroke-width="1.6" stroke-dasharray="3 3"/>`)
+      +`<circle cx="${pa[0].toFixed(1)}" cy="${pa[1].toFixed(1)}" r="4.5" fill="#868e96" stroke="var(--card)" stroke-width="1.5"/>`
+      +`<circle cx="${pf[0].toFixed(1)}" cy="${pf[1].toFixed(1)}" r="5" fill="var(--card)" stroke="#e03131" stroke-width="1.8" stroke-dasharray="2.5 2"/>`
+      +lab(pa,ago[1],-1,"3개월 전",ago[0].slice(2,4)+"."+(+ago[0].slice(5)))
+      +lab(pf,fp,1,"3개월 후",fym+" 예상");
   }
   return `<svg viewBox="0 0 380 372" role="img" aria-label="경기 4계절과 현재 위치">${bands}
     <line x1="40" y1="150" x2="340" y2="150" stroke="var(--line)"/>
@@ -578,8 +580,28 @@ function seasonBlock(S){
   const why=S.phase==null?`<div class="note">경제지표(FRED)를 받지 못해 위치를 표시하지 못했습니다.</div>`
     :S.manual?`<div class="note">allocation.py 의 SEASON_OVERRIDE 로 직접 정한 위치입니다.</div>`
     :`<div class="note">${kd(S.ym+"-01").replace(/ 1일$/,"")} 기준 · 물가: CPI 전년비 ${fmt(S.cpi,1)}% (3개월 전보다 <b class="${cls(S.cpi_chg)}">${S.cpi_chg>0?"+":""}${fmt(S.cpi_chg,2)}%p</b>) · 경기: 시카고 연은 경기지수(CFNAI 3개월 평균) ${fmt(S.cfnai,2)} (3개월 전보다 <b class="${cls(S.cfnai_chg)}">${S.cfnai_chg>0?"+":""}${fmt(S.cfnai_chg,2)}</b>). 물가가 오르고 경기가 꺾이면 가을, 둘 다 내리면 겨울처럼 방향으로 위치를 정합니다. 경제지표는 한두 달 늦게 나옵니다.</div>`;
-  return `<h2>경기 4계절 <span class="meta">지금은 <b>${S.name||"-"}</b> · 아래 자산이 엑셀의 계절별 투자 대상 · 연한 점은 지난 3년의 월별 위치(괄호 숫자는 시간 순서, 1이 가장 오래됨)</span></h2>
+  return `<h2>경기 4계절 <span class="meta">지금은 <b>${S.name||"-"}</b> · 아래 자산이 엑셀의 계절별 투자 대상 · 회색 점은 3개월 전, 점선 원은 최근 3개월 움직임을 그대로 이어 본 3개월 후 예상</span></h2>
     <div class="card ssn">${seasonSvg(S)}${why}</div>`;
+}
+
+// ---- 다음 FOMC 금리 전망 (fed_outlook.py 결과) ----
+function fedBlock(F){
+  if(!F||!F.meeting) return "";
+  const md=F.meeting.slice(2).replace(/-/g,"."), dd=F.days==null?"":(F.days===0?"오늘":"D-"+F.days);
+  const rng=F.range?`${F.range[0].toFixed(2)}~${F.range[1].toFixed(2)}%`:"-";
+  let body="";
+  if(F.ok){
+    const seg=(v,c,t)=>v>0?`<div style="flex:${v};background:${c};color:#fff;font-size:12px;text-align:center;padding:5px 0;white-space:nowrap">${t} ${v}%</div>`:"";
+    body=`<div style="display:flex;border-radius:6px;overflow:hidden;margin:10px 0 6px">${seg(F.cut,"#1c64d6","인하")}${seg(F.hold,"#7b8494","동결")}${seg(F.hike,"#e03131","인상")}</div>
+      <div class="w">시장이 예상하는 회의 뒤 금리 ${F.implied.toFixed(2)}% · 지금(${F.eff.toFixed(2)}%)보다 <b>${F.delta_bp>0?"+":""}${F.delta_bp}bp</b>${F.big?" (25bp 넘게 반영 → 연속 변동 가능성)":""}</div>`;
+  }else{
+    body=`<div class="note">선물 가격을 받지 못해 확률은 계산하지 못했습니다. 아래 2년 국채금리와 정책금리 차이로 방향만 참고하세요.</div>`;
+  }
+  const gap=F.y2_gap!=null?`<div class="w" style="margin-top:4px">2년 국채금리 ${F.y2.toFixed(2)}% − 실효 정책금리 ${F.eff.toFixed(2)}% = <b>${F.y2_gap>0?"+":""}${F.y2_gap.toFixed(2)}%p</b> (${F.y2_gap<-0.15?"시장이 앞으로 인하를 기대":F.y2_gap>0.15?"시장이 앞으로 인상을 기대":"당분간 동결 기대"})</div>`:"";
+  return `<h2>다음 FOMC 금리 전망 <span class="meta">${md} 발표 ${dd?"· "+dd:""}</span></h2>
+    <div class="card"><div>현재 기준금리 <b style="font-size:20px">${rng}</b> <span class="w">(실효 ${F.eff!=null?F.eff.toFixed(2)+"%":"-"})</span></div>
+      ${body}${gap}
+      <div class="note">30일 연방기금금리 선물(=100−가격)로 계산한 근사값으로, CME FedWatch와 약간 다를 수 있습니다. 시장 전망일 뿐 확정이 아니며, 발표 직전에 크게 바뀔 수 있습니다.</div></div>`;
 }
 
 // ---- 엔캐리 청산 위험 점수 (yen_carry.py 결과) ----
@@ -644,6 +666,7 @@ function renderEcon(){
   });
   el.innerHTML=`<h1>주요 경제지표</h1>
     <div class="note" style="margin:4px 0 14px">미국 지표는 FRED에서 자동 갱신 · '수동' 표시는 econ.py 의 MANUAL 값 · ▲▼는 3개월 전 대비</div>
+    ${fedBlock(D.fed)}
     ${carryBlock(D.carry)}
     <h2>지표 요약</h2>
     <div class="card"><table class="ec"><thead><tr><th>지표</th><th>최근</th><th class="hm">1개월 전</th><th class="hm">3개월 전</th><th>3개월 변화</th><th>흐름</th><th class="hm" style="text-align:left">보는 법</th></tr></thead><tbody>${html}</tbody></table>
