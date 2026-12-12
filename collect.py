@@ -24,6 +24,7 @@ import yfinance as yf
 import allocation  # 동적자산배분 신호 (allocation.py)
 import econ  # 주요 경제지표 (econ.py)
 import yen_carry  # 엔캐리 청산 위험 점수
+import fed_outlook  # 다음 FOMC 금리 전망
 
 OUT = Path(__file__).parent / "data.js"
 CAL = Path(__file__).parent / "calendar.json"  # 직접 편집하는 일정 파일
@@ -140,11 +141,18 @@ def heatmap_kr(top=KR_TOP_N):
     if not (os.getenv("KRX_ID") and os.getenv("KRX_PW")):
         print("[증시맵] KRX_ID / KRX_PW 가 설정되지 않아 근사 업종(야후) 방식으로 대체합니다. README 참고.")
         return None
-    try:
-        from pykrx import stock          # 로그인은 환경변수로 자동 진행된다
-    except ImportError:
-        print("[증시맵] pip install pykrx 가 필요합니다.")
-        return None
+    for attempt in (1, 2):               # pykrx 는 import 시점에 KRX에 접속한다 → 한 번 더 시도
+        try:
+            from pykrx import stock      # 로그인은 환경변수로 자동 진행된다
+            break
+        except ImportError:
+            print("[증시맵] pip install pykrx 가 필요합니다.")
+            return None
+        except Exception as e:            # KRX 접속 실패가 수집 전체를 죽이지 않게
+            print(f"[증시맵] pykrx 불러오기 실패({attempt}/2):", type(e).__name__, e)
+            if attempt == 2:
+                return None
+            time.sleep(10)
     today = dt.date.today()
     now = dt.datetime.now()
     start = 1 if (not INTRADAY and now.hour * 60 + now.minute < 15 * 60 + 40) else 0
@@ -708,6 +716,7 @@ def main():
         "alloc": allocation.build(),
         "econ": _econ,
         "carry": yen_carry.build(_spread(_econ)),
+        "fed": fed_outlook.build(),
     }
     OUT.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";",
                    encoding="utf-8")
