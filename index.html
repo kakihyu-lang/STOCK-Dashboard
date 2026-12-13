@@ -102,6 +102,14 @@
   .ec .hw{color:var(--sub);font-size:12px;text-align:left;max-width:260px} .ec .g td{background:var(--bg);font-weight:700;text-align:left;font-size:13px}
   .ec svg{display:block;margin-left:auto} .ec .mn{color:var(--sub);font-size:10px;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
   .ec b{white-space:nowrap}
+  .stc{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:2px 9px;font-size:12px;margin:4px 4px 0 0;background:var(--card);color:var(--ink);cursor:pointer;font-family:inherit}
+  .stc.off{opacity:.38} .stc i{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .stb{display:grid;grid-template-columns:104px 1fr 62px 62px 52px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+  .stb .tr{position:relative;height:12px;background:var(--bg);border-radius:3px}
+  .stb .tr i{position:absolute;top:0;height:12px;border-radius:3px}
+  .stb .tr u{position:absolute;left:50%;top:-2px;width:1px;height:16px;background:var(--sub);opacity:.5}
+  @media (max-width:640px){.stb{grid-template-columns:84px 1fr 54px 0 54px}.stb .y1{display:none}}
+  .st th{white-space:nowrap} .st td:nth-child(1){min-width:0}
   @media (max-width:640px){.ec .hm{display:none} .ec svg{width:56px} .ec td,.ec th{padding:7px 4px;font-size:12px}}
 </style>
 </head>
@@ -138,6 +146,7 @@
   <div id="p-calendar" class="post" hidden></div>
   <div id="p-alloc" hidden></div>
   <div id="p-econ" hidden></div>
+  <div id="p-styles" hidden></div>
 </div>
 <script>/* 폰 브라우저가 예전 data.js 를 재사용하지 않도록 매번 새로 받는다 */document.write('<script src="data.js?v='+Date.now()+'"><\/script>');</script>
 <script>
@@ -228,12 +237,12 @@ window.addEventListener("resize",()=>{clearTimeout(window._rz);window._rz=setTim
 
 
 // ---- 페이지 전환 ----
-const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"]];
+const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"],["styles","투자유형"]];
 let page=(location.hash||"#home").slice(1); if(!PAGES.some(p=>p[0]===page)) page="home";
 function renderNav(){ $("nav").innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" class="${page===k?"on":""}">${t}</a>`).join(""); }
 function renderPages(){
   PAGES.forEach(([k])=>{$("p-"+k).hidden=(page!==k);});
-  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else renderGainers();
+  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else if(page==="styles") renderStyles(); else renderGainers();
 }
 window.addEventListener("hashchange",()=>{ const p=(location.hash||"#home").slice(1); page=PAGES.some(x=>x[0]===p)?p:"home"; renderNav(); renderPages(); window.scrollTo(0,0); });
 
@@ -672,6 +681,133 @@ function renderEcon(){
     <div class="card"><table class="ec"><thead><tr><th>지표</th><th>최근</th><th class="hm">1개월 전</th><th class="hm">3개월 전</th><th>3개월 변화</th><th>흐름</th><th class="hm" style="text-align:left">보는 법</th></tr></thead><tbody>${html}</tbody></table>
     ${E.fails&&E.fails.length?`<div class="note">이번에 받지 못한 지표: ${E.fails.join(", ")}${E.key?" (다음 갱신 때 다시 시도)":" — GitHub Secrets 에 FRED_API_KEY 를 넣으면 받아옵니다"}</div>`:""}
     <div class="note">흐름 = 최근 약 1년(일간 지표는 6개월). 경제지표는 한두 달 늦게 발표됩니다.</div></div>`;
+}
+
+// ---- 투자유형 벤치마크 (styles.py 결과) ----
+let stDays=252, stOff=null;
+const ST_COL=["#e8590c","#1c7ed6","#2f9e44","#ae3ec9","#f08c00","#0ca678","#d6336c","#4263eb","#74b816","#868e96","#c2255c","#0b7285"];
+function stCol(S,t){ if(t===S.base) return "var(--ink)"; const i=S.items.findIndex(x=>x.tkr===t); return ST_COL[i%ST_COL.length]; }
+function stSet(k,v){ if(k==="d") stDays=v; else if(stOff.has(v)) stOff.delete(v); else stOff.add(v); renderStyles(); }
+const stp=(v,d=1)=>v==null?'<span class="flat">-</span>':`<b class="${cls(v)}">${v>0?"+":""}${fmt(v,d)}%</b>`;
+function renderStyles(){
+  const el=$("p-styles"), S=D.styles;
+  if(!S||S.error||!S.items||!S.items.length){ el.innerHTML='<h1>투자유형 벤치마크</h1><div class="card"><div class="empty">투자유형 데이터가 없습니다. collect.py 실행 로그의 [투자유형] 줄을 확인하세요.</div></div>'; return; }
+  if(!stOff) stOff=new Set(["QQQ","MTUM","ALLW"]);
+  const base=S.items.find(x=>x.tkr===S.base);
+
+  // 1) 지금 어떤 유형이 강한가 (유형별 평균)
+  const g={}; S.items.forEach(x=>{ (g[x.type]=g[x.type]||[]).push(x); });
+  const avg=(a,k)=>{ const v=a.map(x=>x[k]).filter(z=>z!=null); return v.length?v.reduce((p,q)=>p+q,0)/v.length:null; };
+  const ty=Object.keys(g).map(n=>({n,r3:avg(g[n],"r3m"),r1:avg(g[n],"r1y"),up:g[n].filter(x=>x.ma200!=null&&x.ma200>0).length,tot:g[n].filter(x=>x.ma200!=null).length}))
+    .filter(t=>t.r3!=null).sort((a,b)=>b.r3-a.r3);
+  const mx=Math.max(...ty.map(t=>Math.abs(t.r3)),1);
+  const bars=ty.map(t=>{ const w=Math.abs(t.r3)/mx*50, c=t.r3>=0?"var(--up)":"var(--down)";
+    return `<div class="stb"><span style="white-space:nowrap">${t.n}</span>
+      <span class="tr"><u></u><i style="${t.r3>=0?"left:50%":`left:${50-w}%`};width:${w}%;background:${c}"></i></span>
+      <span style="text-align:right">${stp(t.r3)}</span><span class="y1" style="text-align:right">${stp(t.r1)}</span>
+      <span class="w" style="text-align:right">${t.up}/${t.tot}</span></div>`; }).join("");
+  const top=ty[0], bot=ty[ty.length-1];
+  const t1=ty.filter(t=>t.r1!=null).sort((a,b)=>b.r1-a.r1);
+  const mom=ty.find(t=>t.n==="모멘텀"), val=ty.find(t=>t.n==="가치");
+  const headline=`최근 3개월은 <b>${top.n}</b>(${top.r3>0?"+":""}${fmt(top.r3,1)}%)이 가장 강했고 <b>${bot.n}</b>(${bot.r3>0?"+":""}${fmt(bot.r3,1)}%)이 가장 약했어요.`
+    +(t1.length?` 1년 기준으로는 <b>${t1[0].n}</b>이 1위입니다.`:"")
+    +(mom&&val?` 모멘텀은 가치보다 3개월 기준 <b>${fmt(Math.abs(mom.r3-val.r3),1)}%p ${mom.r3>=val.r3?"앞서고":"뒤처지고"}</b> 있어요.`:"");
+
+  // 2) 누적 곡선
+  const N=S.dates.length, n=Math.min(stDays,N-1), s0=N-1-n;
+  const lines=[], chips=[];
+  S.items.forEach(x=>{
+    const ser=S.series[x.tkr]; if(!ser) return;
+    const b=ser[s0], e=ser[N-1], on=!stOff.has(x.tkr), col=stCol(S,x.tkr);
+    const r=(b!=null&&e!=null)?(e/b-1)*100:null;
+    chips.push(`<button class="stc ${on?"":"off"}" onclick="stSet('t','${x.tkr}')"><i style="background:${col}"></i>${x.tkr}${r!=null?` <b class="${cls(r)}">${r>0?"+":""}${fmt(r,1)}%</b>`:""}</button>`);
+    if(on&&b!=null) lines.push({t:x.tkr,col,pts:ser.slice(s0).map(v=>v==null?null:v/b*100)});
+  });
+  let svg='<div class="empty">표시할 종목을 선택하세요</div>';
+  if(lines.length){
+    const W=680,H=250,L=40,R=10,T=10,B=22;
+    const all=lines.flatMap(l=>l.pts.filter(v=>v!=null)); let lo=Math.min(...all,100), hi=Math.max(...all,100); const pd=(hi-lo)*0.06||1; lo-=pd; hi+=pd;
+    const x=i=>L+i/(n||1)*(W-L-R), y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+    const step=[1,2,5,10,20,25,50,100].find(s=>(hi-lo)/s<=5)||100;
+    let grid=""; for(let v=Math.ceil(lo/step)*step; v<=hi; v+=step){ const d=v-100; grid+=`<line x1="${L}" x2="${W-R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" ${v===100?'stroke-dasharray="4 3" stroke="var(--sub)"':""}/><text x="${L-5}" y="${(y(v)+4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--sub)">${d>0?"+":""}${Math.round(d)}%</text>`; }
+    const dl=i=>{ const d=S.dates[s0+i]; return d.slice(2).replace(/-/g,"."); };
+    const xl=[0,Math.round(n/2),n].map((i,k)=>`<text x="${x(i).toFixed(1)}" y="${H-6}" text-anchor="${k===0?"start":k===2?"end":"middle"}" font-size="10" fill="var(--sub)">${dl(i)}</text>`).join("");
+    const pl=lines.map(l=>`<polyline fill="none" stroke="${l.col}" stroke-width="${l.t===S.base?2.8:1.6}" stroke-linejoin="round" ${l.t===S.base?"":'opacity=".92"'} points="${l.pts.map((v,i)=>v==null?null:x(i).toFixed(1)+","+y(v).toFixed(1)).filter(Boolean).join(" ")}"/>`).join("");
+    svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">${grid}${pl}${xl}</svg>`;
+  }
+  const per=[[63,"3개월"],[126,"6개월"],[252,"1년"]].map(([d,t])=>`<button class="tab ${stDays===d?"on":""}" onclick="stSet('d',${d})">${t}</button>`).join("");
+
+  // 3) 표
+  let rows="";
+  S.types.forEach(T=>{
+    const a=S.items.filter(x=>x.type===T.name); if(!a.length) return;
+    rows+=`<tr class="g"><td colspan="12">${T.name} <span class="w hm">— ${T.desc}</span></td></tr>`;
+    a.forEach(x=>{
+      const ex=(x.r1y!=null&&base&&base.r1y!=null&&x.tkr!==S.base)?x.r1y-base.r1y:null;
+      rows+=`<tr><td style="text-align:left">${x.name}<span class="src">${x.tkr}</span>${x.r3y==null?`<div class="w">${x.since} 상장</div>`:""}</td>
+        <td class="hm">${stp(x.r1m)}</td><td>${stp(x.r3m)}</td><td class="hm">${stp(x.r6m)}</td><td>${stp(x.r1y)}</td><td class="hm">${stp(x.r3y)}</td>
+        <td>${x.tkr===S.base?'<span class="flat">기준</span>':stp(ex)}</td>
+        <td class="hm">${x.vol==null?"-":fmt(x.vol,1)+"%"}</td><td class="hm">${x.mdd==null?"-":fmt(x.mdd,1)+"%"}</td>
+        <td class="hm">${x.ratio==null?"-":fmt(x.ratio,2)}</td><td>${stp(x.ma200)}</td><td class="hm">${x.off_high==null?"-":fmt(x.off_high,1)+"%"}</td></tr>`;
+    });
+  });
+  const miss=S.fails&&S.fails.length?`<div class="note">이번에 받지 못한 ETF: ${S.fails.join(", ")} (다음 갱신 때 다시 시도)</div>`:"";
+  el.innerHTML=`<h1>투자유형 벤치마크 <span class="meta">${S.asof.slice(2).replace(/-/g,".")} 종가 기준 · 미국 상장 ETF</span></h1>
+    <div class="note" style="margin:4px 0 14px">유형마다 대표 ETF를 골라 같은 잣대로 비교합니다. ETF는 '그 유형의 성격'을 보여주는 대용품이며, 특정 투자자의 실제 성과와는 다릅니다.</div>
+    <h2>지금 어떤 유형이 강한가 <span class="meta">유형별 평균 · 3개월 기준 정렬</span></h2>
+    <div class="card">
+      <div class="stb" style="font-size:11px;color:var(--sub);margin-top:0"><span>유형</span><span></span><span style="text-align:right">3개월</span><span class="y1" style="text-align:right">1년</span><span style="text-align:right;white-space:nowrap">200일↑</span></div>
+      ${bars}
+      <div style="margin-top:10px;font-size:14px;line-height:1.6">${headline}</div>
+      <div class="note">'200일선↑'는 그 유형의 ETF 중 200일 이동평균선 위에 있는 개수(추세가 살아 있는 정도). 유형 평균은 ETF 1~2개의 단순 평균입니다.</div>
+    </div>
+    <h2>누적 수익 비교 <span class="meta">시작 시점 = 0%</span></h2>
+    <div class="card"><div class="tabs" style="margin-bottom:6px">${per}</div>${svg}<div>${chips.join("")}</div>
+      <div class="note">이름을 누르면 선을 켜고 끌 수 있어요. 검은 굵은 선 VOO(S&P 500)가 기준입니다. 배당을 포함한 가격 기준.</div></div>
+    <h2>유형별 성적표</h2>
+    <div class="card" style="overflow-x:auto"><table class="ec st"><thead><tr><th style="text-align:left">ETF</th><th class="hm">1개월</th><th>3개월</th><th class="hm">6개월</th><th>1년</th><th class="hm">3년</th><th>1년 vs VOO</th><th class="hm">변동성</th><th class="hm">최대낙폭</th><th class="hm">수익÷위험</th><th>200일선</th><th class="hm">고점 대비</th></tr></thead><tbody>${rows}</tbody></table>
+      ${miss}
+      <div class="note">변동성·최대낙폭·수익÷위험은 최근 1년 기준. 수익÷위험 = 1년 수익률 ÷ 연 변동성(무위험금리 0% 가정, 높을수록 위험 대비 효율이 좋았다는 뜻). 200일선 = 현재가가 200일 평균보다 몇 % 위/아래인지. 상장 3년 미만 ETF는 3년 수익률이 비어 있습니다. 과거 성과는 미래를 보장하지 않으며 투자 권유가 아닙니다.</div></div>${holdersBlock(D.holders)}`;
+}
+
+// ---- 대표 투자자 포트폴리오 (holders.py: SEC 13F) ----
+let hdKey=null;
+function hdSet(k){ hdKey=k; renderStyles(); }
+const hdM=v=>v>=1000?"$"+fmt(v/1000,1)+"B":"$"+fmt(v,0)+"M";
+function holdersBlock(H){
+  const head='<h2>대표 투자자 포트폴리오 <span class="meta">SEC 13F 공시 · 분기 말 기준</span></h2>';
+  if(!H||H.error||!H.funds||!H.funds.length) return head+'<div class="card"><div class="empty">13F 데이터를 받지 못했습니다. collect.py 실행 로그의 [13F] 줄을 확인하세요. (SEC가 요청을 막으면 SEC_USER_AGENT 설정이 필요할 수 있습니다)</div></div>';
+  const F=H.funds; if(!hdKey||!F.some(f=>f.key===hdKey)) hdKey=F[0].key;
+  const f=F.find(x=>x.key===hdKey);
+  const mine=new Set((D.watch||[]).map(w=>String(w.symbol||"").toUpperCase()));
+  const star=r=>r.tkr&&mine.has(r.tkr.toUpperCase())?' <span style="color:var(--up);border:1px solid var(--up);border-radius:4px;font-size:10px;padding:0 4px;margin-left:4px;white-space:nowrap">관심종목</span>':"";
+  const nm=r=>`${r.name}${r.tkr?`<span class="src">${r.tkr}</span>`:""}${star(r)}`;
+  const chips=F.map(x=>`<button class="stc ${x.key===hdKey?"":"off"}" onclick="hdSet('${x.key}')" style="${x.key===hdKey?"font-weight:700":""}">${x.name} <span class="w">${x.style}</span></button>`).join("");
+  const badge=r=>{ if(!r.kind) return '<span class="flat">-</span>';
+    if(r.kind==="신규") return '<b class="up">신규</b>';
+    if(r.kind==="유지") return '<span class="flat">유지</span>';
+    return `<b class="${r.kind==="확대"?"up":"down"}">${r.kind} ${r.pct>0?"+":""}${fmt(r.pct,0)}%</b>`; };
+  const rows=f.top.map((r,i)=>`<tr><td class="flat">${i+1}</td><td style="text-align:left">${nm(r)}</td><td><b>${fmt(r.w,1)}%</b></td><td class="hm">${hdM(r.val)}</td><td>${badge(r)}</td></tr>`).join("");
+  const lst=(t,a,fn)=>`<div><div style="font-weight:700;font-size:13px;margin-bottom:4px">${t}</div>${a&&a.length?a.map(r=>`<div style="font-size:13px;margin:3px 0">${nm(r)} <span class="w">${fn(r)}</span></div>`).join(""):'<div class="w">없음</div>'}</div>`;
+  const chg=f.prev_period?`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 18px;margin-top:14px">
+      ${lst('<span class="up">신규 편입</span>',f.new,r=>hdM(r.val))}
+      ${lst('<span class="up">비중 확대</span>',f.up,r=>`주식 수 ${r.pct>0?"+":""}${fmt(r.pct,0)}% · 약 ${hdM(Math.abs(r.delta))} 순매수`)}
+      ${lst('<span class="down">비중 축소</span>',f.down,r=>`주식 수 ${fmt(r.pct,0)}% · 약 ${hdM(Math.abs(r.delta))} 순매도`)}
+      ${lst('<span class="down">전량 청산</span>',f.exited,r=>`직전 ${hdM(r.val)}`)}</div>`:'<div class="note">직전 분기 공시를 받지 못해 변화는 표시하지 못했습니다.</div>';
+  // 내 관심종목과 겹침 / 여러 투자자가 함께 상위 10위에 둔 종목
+  const seen=[]; [...f.top,...f.new,...f.up,...f.down,...f.exited].forEach(r=>{ if(r.tkr&&mine.has(r.tkr.toUpperCase())&&!seen.includes(r.tkr)) seen.push(r.tkr); });
+  const cnt={}; F.forEach(x=>x.top.forEach(r=>{ if(r.tkr) (cnt[r.tkr]=cnt[r.tkr]||[]).push(x.name.split(" ")[0]); }));
+  const common=Object.entries(cnt).filter(([t,a])=>a.length>=2).map(([t,a])=>`<b>${t}</b> <span class="w">(${a.join("·")})</span>`);
+  const info=`<div style="margin-top:12px;font-size:13px;line-height:1.7">
+    <div>내 관심종목과 겹침: ${seen.length?seen.map(t=>`<b>${t}</b>`).join(", "):'<span class="w">표시된 종목 중에는 없음</span>'}</div>
+    <div>여러 투자자가 함께 상위 10위에 둔 종목: ${common.length?common.join(", "):'<span class="w">없음</span>'}</div></div>`;
+  const miss=H.fails&&H.fails.length?`<div class="note">이번에 받지 못한 곳: ${H.fails.join(", ")} (다음 갱신 때 다시 시도)</div>`:"";
+  return head+`<div class="card"><div>${chips}</div>
+    <div style="margin:12px 0 4px"><b style="font-size:17px">${f.name}</b> <span class="w">${f.style}</span></div>
+    <div class="w">${f.period.slice(2).replace(/-/g,".")} 말 보유 · ${f.filed.slice(2).replace(/-/g,".")} 제출 · 평가액 ${"$"+fmt(f.total,1)}B · ${fmt(f.n,0)}종목 · 상위 10종목이 ${fmt(f.top10_pct,1)}%${f.prev_period?` · 비교: ${f.prev_period.slice(2).replace(/-/g,".")} 말`:""}</div>
+    <table class="ec st" style="margin-top:8px"><thead><tr><th>#</th><th style="text-align:left">종목</th><th>비중</th><th class="hm">평가액</th><th>직전 분기 대비</th></tr></thead><tbody>${rows}</tbody></table>
+    ${chg}${info}${miss}
+    <div class="note">13F는 분기가 끝나고 최대 45일 뒤에 공개되어 <b>이미 지난 보유 내역</b>입니다. 미국 상장 주식의 매수(롱) 보유만 담기고 공매도·옵션·해외 주식·현금·채권은 빠져 있어 포트폴리오 전체는 아닙니다. 확대/축소는 보유 주식 수가 5% 이상 바뀐 경우이고, 가격 변동으로 비중이 바뀐 것은 반영하지 않았습니다. 티커는 CUSIP과 이름으로 자동 매칭해 일부 비어 있을 수 있고, '관심종목' 표시는 화면에 나온 종목에 한합니다. 따라 사라는 뜻이 아닙니다.</div></div>`;
 }
 
 // ---- 동적자산배분 (allocation.py 결과. 엑셀과 같은 규칙) ----

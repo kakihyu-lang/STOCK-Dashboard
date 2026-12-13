@@ -25,6 +25,8 @@ import allocation  # 동적자산배분 신호 (allocation.py)
 import econ  # 주요 경제지표 (econ.py)
 import yen_carry  # 엔캐리 청산 위험 점수
 import fed_outlook  # 다음 FOMC 금리 전망
+import styles  # 투자유형 벤치마크 (유형별 대표 ETF 성적)
+import holders  # 대표 투자자 13F 포트폴리오
 
 OUT = Path(__file__).parent / "data.js"
 CAL = Path(__file__).parent / "calendar.json"  # 직접 편집하는 일정 파일
@@ -717,6 +719,8 @@ def main():
         "econ": _econ,
         "carry": yen_carry.build(_spread(_econ)),
         "fed": fed_outlook.build(),
+        "styles": styles.build(),
+        "holders": holders.build(),
     }
     OUT.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";",
                    encoding="utf-8")
