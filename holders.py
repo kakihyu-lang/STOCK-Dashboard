@@ -15,7 +15,8 @@ import xml.etree.ElementTree as ET
 
 import requests
 
-UA = os.environ.get("SEC_USER_AGENT") or "kakihyu-lang market-board personal dashboard kakihyu-lang@users.noreply.github.com"
+_UA_ENV = os.environ.get("SEC_USER_AGENT")
+UA = _UA_ENV or "kakihyu-lang market-board personal dashboard kakihyu-lang@users.noreply.github.com"
 
 # (키, 표시 이름, 유형, CIK, 이름 확인용 단어)  — CIK가 다른 회사면 이름 확인에서 걸러진다
 FUNDS = [
@@ -42,9 +43,14 @@ def _get(url, as_json=False, post=None, tries=3):
             if r.status_code in (429, 503):
                 time.sleep(3 * (k + 1))
                 continue
+            if r.status_code == 403:       # 요청자 표시(User-Agent) 문제일 가능성이 커서 다시 시도해도 소용없다
+                body = " ".join(r.text.split())[:160]
+                raise RuntimeError(f"403 거부: {body}  (SEC_USER_AGENT 에 '이름 이메일' 설정 필요)")
             r.raise_for_status()
             time.sleep(0.15)               # SEC 권장: 초당 10건 이하
             return r.json() if as_json else r.content
+        except RuntimeError:
+            raise
         except Exception as e:  # noqa: BLE001
             last = e
             time.sleep(2)
@@ -231,6 +237,8 @@ def build_fund(key, label, style, cik, want):
 
 def build():
     funds, fails = [], []
+    if not _UA_ENV:
+        print("[13F] SEC_USER_AGENT 가 설정되지 않아 기본값을 씁니다 (SEC가 막으면 설정 필요)")
     for key, label, style, cik, want in FUNDS:
         try:
             funds.append(build_fund(key, label, style, cik, want))

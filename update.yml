@@ -42,8 +42,13 @@ jobs:
           KRX_ID: ${{ secrets.KRX_ID }}
           KRX_PW: ${{ secrets.KRX_PW }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
-          if [ "${{ github.event.schedule }}" = "0 2 * * 1-5" ]; then
+          case "${{ github.event.schedule }}" in
+            "23 1 * * 1-5"|"53 1 * * 1-5") INTRA=1 ;;
+            *) INTRA=0 ;;
+          esac
+          if [ "$INTRA" = "1" ]; then
             python collect.py --intraday
           else
             python collect.py
