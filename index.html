@@ -147,6 +147,7 @@
   <div id="p-alloc" hidden></div>
   <div id="p-econ" hidden></div>
   <div id="p-styles" hidden></div>
+  <div id="p-support" hidden></div>
 </div>
 <script>/* 폰 브라우저가 예전 data.js 를 재사용하지 않도록 매번 새로 받는다 */document.write('<script src="data.js?v='+Date.now()+'"><\/script>');</script>
 <script>
@@ -237,12 +238,12 @@ window.addEventListener("resize",()=>{clearTimeout(window._rz);window._rz=setTim
 
 
 // ---- 페이지 전환 ----
-const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"],["styles","투자유형"]];
+const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"],["styles","투자유형"],["support","전저점"]];
 let page=(location.hash||"#home").slice(1); if(!PAGES.some(p=>p[0]===page)) page="home";
 function renderNav(){ $("nav").innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" class="${page===k?"on":""}">${t}</a>`).join(""); }
 function renderPages(){
   PAGES.forEach(([k])=>{$("p-"+k).hidden=(page!==k);});
-  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else if(page==="styles") renderStyles(); else renderGainers();
+  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else if(page==="styles") renderStyles(); else if(page==="support") renderSupport(); else renderGainers();
 }
 window.addEventListener("hashchange",()=>{ const p=(location.hash||"#home").slice(1); page=PAGES.some(x=>x[0]===p)?p:"home"; renderNav(); renderPages(); window.scrollTo(0,0); });
 
@@ -812,6 +813,21 @@ function holdersBlock(H){
 
 // ---- 동적자산배분 (allocation.py 결과. 엑셀과 같은 규칙) ----
 let alView="confirmed";
+function renderSupport(){
+  const el=$("p-support"), S=D.support;
+  if(!S||!S.items||!S.items.length){ el.innerHTML='<div class="card"><div class="empty">전저점 데이터가 없습니다. collect.py 실행 로그의 [전저점] 줄을 확인하세요.</div></div>'; return; }
+  const v=(x,n)=>fmt(n,x.kr?0:2), md=s=>s?s.slice(2).replace(/-/g,"."):"";
+  const row=x=>`<tr><td class="l"><b>${x.name}</b>${x.gap<0?'<span class="badge" style="background:var(--down)">이탈</span>':""}<br><span class="src" style="margin:0">${x.sym}</span></td><td>${v(x,x.price)}</td><td>${v(x,x.low)}<br><span class="src">${md(x.low_date)}${x.confirmed?"":" 미확정"}</span></td><td class="${cls(x.gap)}">${x.gap>0?"+":""}${fmt(x.gap,1)}%</td><td>${x.next==null?'<span class="src">없음</span>':`${v(x,x.next)}<br><span class="src">${md(x.next_date)}</span>`}</td></tr>`;
+  const rows=[...new Set(S.items.map(x=>x.sector))].map(sec=>`<tr><th class="l" colspan="5" style="padding-top:16px;color:var(--ink);font-weight:700">${sec}</th></tr>`+S.items.filter(x=>x.sector===sec).sort((a,b)=>a.gap-b.gap).map(row).join("")).join("");
+  el.innerHTML=`<div class="post" style="max-width:none">
+    <h1>전저점</h1>
+    <div class="pm">갱신 ${S.updated} · 섹터별 · 섹터 안에서는 저점대비가 낮은 순 · 미국은 달러, 한국은 원</div>
+    <div class="card scroll"><table class="t"><tr><th class="l">종목</th><th>현재가</th><th>전저점</th><th>저점대비</th><th>그 아래 저점</th></tr>${rows}</table></div>
+    ${S.fails.length?`<div class="demo">가져오지 못한 종목: ${S.fails.join(", ")}</div>`:""}
+    <div class="note">전저점 = 앞뒤 10거래일 중 가장 낮은 장중가를 찍은 가장 최근 날. '그 아래 저점'은 전저점과 현재가보다 낮은 과거 저점 중 가장 최근 것(최근 2년). 투자 판단은 본인 몫입니다.</div>
+  </div>`;
+}
+
 function renderAlloc(){
   const el=$("p-alloc"), A=D.alloc;
   if(!A){ el.innerHTML='<div class="card"><div class="empty">동적자산배분 데이터가 없습니다. collect.py 실행 로그의 [자산배분] 줄을 확인하세요.</div></div>'; return; }

@@ -27,6 +27,7 @@ import yen_carry  # 엔캐리 청산 위험 점수
 import fed_outlook  # 다음 FOMC 금리 전망
 import styles  # 투자유형 벤치마크 (유형별 대표 ETF 성적)
 import holders  # 대표 투자자 13F 포트폴리오
+import support  # 관심 종목 전저점
 
 OUT = Path(__file__).parent / "data.js"
 CAL = Path(__file__).parent / "calendar.json"  # 직접 편집하는 일정 파일
@@ -721,6 +722,7 @@ def main():
         "fed": fed_outlook.build(),
         "styles": styles.build(),
         "holders": holders.build(),
+        "support": support.build(),
     }
     OUT.write_text("window.DATA = " + json.dumps(data, ensure_ascii=False) + ";",
                    encoding="utf-8")
