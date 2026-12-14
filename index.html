@@ -108,6 +108,17 @@
   .stb .tr{position:relative;height:12px;background:var(--bg);border-radius:3px}
   .stb .tr i{position:absolute;top:0;height:12px;border-radius:3px}
   .stb .tr u{position:absolute;left:50%;top:-2px;width:1px;height:16px;background:var(--sub);opacity:.5}
+  .fl4{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:10px 0 4px}
+  .fl4 .card .big{font-size:21px;font-weight:700;margin:3px 0 2px}
+  .fl4 .card .sub{font-size:12.5px;color:var(--sub);line-height:1.5}
+  .fb{display:inline-block;font-size:10.5px;font-weight:700;border-radius:4px;padding:1px 6px;margin-right:6px;color:#fff;background:#2f9e44}
+  .fb.old{background:#e8a317} .fb.fail{background:#c92a2a} .fb.cached{background:#868e96}
+  .fm{font-size:11.5px;color:var(--sub);margin-top:6px;line-height:1.6}
+  .fm .er{color:#c92a2a;word-break:break-all}
+  .flg{width:100%;height:56px;display:block;margin:8px 0 2px}
+  .fl-t td,.fl-t th{white-space:nowrap}
+  .fl-t td.l{white-space:normal;min-width:120px}
+  @media (max-width:640px){.fl-t .hm{display:none}}
   @media (max-width:640px){.stb{grid-template-columns:84px 1fr 54px 0 54px}.stb .y1{display:none}}
   .st th{white-space:nowrap} .st td:nth-child(1){min-width:0}
   @media (max-width:640px){.ec .hm{display:none} .ec svg{width:56px} .ec td,.ec th{padding:7px 4px;font-size:12px}}
@@ -148,6 +159,7 @@
   <div id="p-econ" hidden></div>
   <div id="p-styles" hidden></div>
   <div id="p-support" hidden></div>
+  <div id="p-flows" hidden></div>
 </div>
 <script>/* 폰 브라우저가 예전 data.js 를 재사용하지 않도록 매번 새로 받는다 */document.write('<script src="data.js?v='+Date.now()+'"><\/script>');</script>
 <script>
@@ -238,12 +250,12 @@ window.addEventListener("resize",()=>{clearTimeout(window._rz);window._rz=setTim
 
 
 // ---- 페이지 전환 ----
-const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"],["styles","투자유형"],["support","전저점"]];
+const PAGES=[["home","대시보드"],["report","오늘의 리포트"],["morning","아침 브리핑"],["am","오전장 브리핑"],["close","마감 시황"],["gainers","오늘의 급등주"],["calendar","주간 캘린더"],["alloc","동적자산배분"],["econ","경제지표"],["styles","투자유형"],["support","전저점"],["flows","자산 이동"]];
 let page=(location.hash||"#home").slice(1); if(!PAGES.some(p=>p[0]===page)) page="home";
 function renderNav(){ $("nav").innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" class="${page===k?"on":""}">${t}</a>`).join(""); }
 function renderPages(){
   PAGES.forEach(([k])=>{$("p-"+k).hidden=(page!==k);});
-  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else if(page==="styles") renderStyles(); else if(page==="support") renderSupport(); else renderGainers();
+  if(page==="home") renderTreemaps(); else if(page==="morning") renderMorning(); else if(page==="report") renderReport(); else if(page==="am") renderAm(); else if(page==="close") renderClose(); else if(page==="calendar") renderCalendar(); else if(page==="alloc") renderAlloc(); else if(page==="econ") renderEcon(); else if(page==="styles") renderStyles(); else if(page==="support") renderSupport(); else if(page==="flows") renderFlows(); else renderGainers();
 }
 window.addEventListener("hashchange",()=>{ const p=(location.hash||"#home").slice(1); page=PAGES.some(x=>x[0]===p)?p:"home"; renderNav(); renderPages(); window.scrollTo(0,0); });
 
@@ -813,6 +825,110 @@ function holdersBlock(H){
 
 // ---- 동적자산배분 (allocation.py 결과. 엑셀과 같은 규칙) ----
 let alView="confirmed";
+// ---- 자산 이동 ----
+const flEsc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const flSg=(v,d=0)=>v==null?"-":(v>0?"+":"")+fmt(v,d);
+const flKrw=v=>v==null?"-":(Math.abs(v)>=1e12?flSg(v/1e12,2)+"조":flSg(v/1e8,0)+"억");
+function flBadge(b){
+  if(!b) return "";
+  const k=!b.ok?(b.cached?"cached":"fail"):(b.stale?"old":"ok");
+  const t=!b.ok?(b.cached?"수집 실패·마지막 성공값":"수집 실패"):(b.stale?"오래됨":"정상");
+  return `<span class="fb ${k}">${t}</span>`;
+}
+function flMeta(b){
+  if(!b) return "";
+  return `<div class="fm">${flBadge(b)}기준일 ${b.asof||"-"} · 지연 ${b.lag==null?"-":b.lag+"일"} · 갱신 ${b.fetched||"-"}${b.error?`<br><span class="er">${flEsc(b.error)}</span>`:""}</div>`;
+}
+function flSpark(series,color){
+  if(!series||series.length<2) return "";
+  const v=series.map(x=>x[1]), mn=Math.min(...v), mx=Math.max(...v), W=300, H=56, r=(mx-mn)||1;
+  const px=i=>(i/(v.length-1)*W).toFixed(1), py=x=>(H-4-(x-mn)/r*(H-8)).toFixed(1);
+  const pts=v.map((x,i)=>px(i)+","+py(x)).join(" ");
+  const zero=(mn<0&&mx>0)?`<line x1="0" x2="${W}" y1="${py(0)}" y2="${py(0)}" stroke="currentColor" opacity=".25" stroke-dasharray="3 3"/>`:"";
+  return `<svg class="flg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${zero}<polyline points="${pts}" fill="none" stroke="${color||"var(--ink)"}" stroke-width="1.6" vector-effect="non-scaling-stroke"/><circle cx="${px(v.length-1)}" cy="${py(v[v.length-1])}" r="2.6" fill="${color||"var(--ink)"}"/></svg>`;
+}
+function flPos(pct,n,unitYears){ // 분위 문장
+  if(pct==null) return "";
+  const yrs=n>=100?Math.round(n/52):null, span=yrs?`최근 ${yrs}년`:`최근 ${n}주`;
+  if(pct>=99.5) return `${span} 중 최고 수준`;
+  if(pct<=0.5) return `${span} 중 최저 수준`;
+  return pct>=50?`${span} 중 상위 ${Math.max(1,Math.round(100-pct))}%`:`${span} 중 하위 ${Math.max(1,Math.round(pct))}%`;
+}
+function renderFlows(){
+  const el=$("p-flows"), F=D.flows;
+  if(!F||F.error||!F.blocks){ el.innerHTML='<div class="post" style="max-width:none"><h1>자산 이동</h1><div class="card"><div class="empty">자산 이동 데이터가 없습니다. collect.py 실행 로그의 [자산이동] 줄을 확인하세요.</div></div></div>'; return; }
+  const B=F.blocks, G=B.gold, M=B.mmf, K=B.krx, R=B.rs, X=B.manual;
+  const has=b=>b&&(b.ok||b.cached)&&b.asof;
+  const miss=(b,name)=>`<div class="sub">${name} 데이터를 받지 못했습니다.</div>`;
+
+  // --- 첫 화면 4칸
+  const c1=has(G)?`<div class="big ${cls(G.cur)}">${flSg(G.cur)}계약</div><div class="sub">약 ${fmt(G.tons,0)}톤 · ${flPos(G.pct,G.n)}<br>1주 ${flSg(G.chg1w)} · 4주 ${flSg(G.chg4w)}</div>`:miss(G,"금 선물");
+  const c2=has(M)?`<div class="big">${fmt(M.cur/1000,2)}조 달러</div><div class="sub">52주 ${M.chg52w_pct==null?"-":flSg(M.chg52w_pct,1)+"%"} · 4주 ${M.chg4w_pct==null?"-":flSg(M.chg4w_pct,1)+"%"}<br>${M.at_high?"5년 최고치":flPos(M.pct,M.n)}</div>`:miss(M,"MMF");
+  const kt=has(K)?K.total:null;
+  const c3=kt?`<div class="big ${cls(kt["30일"]["외국인"])}">외국인 ${flKrw(kt["30일"]["외국인"])}</div><div class="sub">30일 합산 · 7일 ${flKrw(kt["7일"]["외국인"])} · 1일 ${flKrw(kt["1일"]["외국인"])}<br>기관 30일 ${flKrw(kt["30일"]["기관"])} · 개인 ${flKrw(kt["30일"]["개인"])}</div>`:miss(K,"투자자 수급");
+  let rs=null; if(has(R)){ rs=R.items.filter(x=>x.r3m!=null).sort((a,b)=>b.r3m-a.r3m); }
+  const c4=rs&&rs.length?`<div class="big ${cls(rs[0].r3m)}">${rs[0].name} ${flSg(rs[0].r3m,1)}%</div><div class="sub">3개월 가격 상대강도 1위(자금 유입 아님)<br>꼴찌 ${rs[rs.length-1].name} ${flSg(rs[rs.length-1].r3m,1)}%</div>`:miss(R,"자산군");
+  const cd=(t,sub,body,b)=>`<div class="card"><div class="n"><b>${t}</b> <span class="src" style="margin:0">${sub}</span></div>${body}${flMeta(b)}</div>`;
+  const top=`<div class="fl4">${cd("금 선물 포지션","관리자금",c1,G)}${cd("개인용 MMF","주간",c2,M)}${cd("한국 투자자 수급","외국인",c3,K)}${cd("자산군 상대강도","가격 기반",c4,R)}</div>`;
+
+  // --- 금
+  let gold="";
+  if(has(G)){ gold=`<h2>금 선물 포지션 <span class="meta">${G.source}</span></h2>
+    <div class="card"><div style="font-size:14.5px;line-height:1.7">관리자금이 COMEX 금을 <b>${fmt(G.long,0)}</b>계약 사고 <b>${fmt(G.short,0)}</b>계약 팔아 순 <b class="${cls(G.cur)}">${flSg(G.cur)}계약</b>(약 ${fmt(G.tons,0)}톤)입니다. ${flPos(G.pct,G.n)}이고, 최근 ${G.n}주 범위는 ${flSg(G.lo_)} ~ ${flSg(G.hi)}계약이에요.${G.oi?` 순포지션은 미결제약정의 ${fmt(G.cur/G.oi*100,1)}%입니다.`:""}</div>
+    ${flSpark(G.series,"var(--ink)")}<div class="meta">최근 3년 주간 순포지션 (점선 = 0)</div>${flMeta(G)}<div class="note">${G.note}</div></div>`; }
+
+  // --- MMF
+  let mmf="";
+  if(has(M)){ mmf=`<h2>개인용 MMF 잔고 <span class="meta">${M.source}</span></h2>
+    <div class="card"><div style="font-size:14.5px;line-height:1.7">개인용 머니마켓펀드 잔고는 <b>${fmt(M.cur,0)}십억 달러(약 ${fmt(M.cur/1000,2)}조 달러)</b>입니다. 4주 전보다 ${M.chg4w_pct==null?"-":flSg(M.chg4w_pct,1)+"%"}, 1년 전보다 ${M.chg52w_pct==null?"-":flSg(M.chg52w_pct,1)+"%"} 변했고 ${M.at_high?"5년 최고치입니다":flPos(M.pct,M.n)+"입니다"}.</div>
+    ${flSpark(M.series,"var(--down)")}<div class="meta">최근 5년 주간 잔고</div>${flMeta(M)}<div class="note">${M.note}</div></div>`; }
+
+  // --- 한국 수급
+  let krx="";
+  if(has(K)){ const cols=["외국인","기관","개인","연기금"].filter(k=>Object.values(K.total).some(t=>t[k]!=null));
+    const wn={"1일":"1일(기준일)","7일":"최근 7일 합산","30일":"최근 30일 합산"};
+    krx=`<h2>한국 투자자별 순매수 <span class="meta">${K.source}</span></h2>
+    <div class="card scroll"><table class="t fl-t"><tr><th class="l">기간</th>${cols.map(k=>`<th class="${k==="연기금"?"hm":""}">${k}</th>`).join("")}</tr>
+      ${["1일","7일","30일"].filter(w=>K.total[w]).map(w=>`<tr><td class="l">${wn[w]}</td>${cols.map(k=>`<td class="${k==="연기금"?"hm ":""}${K.total[w][k]==null?"":cls(K.total[w][k])}">${flKrw(K.total[w][k])}</td>`).join("")}</tr>`).join("")}</table>
+    ${flMeta(K)}<div class="note">${K.note}</div></div>`; }
+
+  // --- 상대강도
+  let rsh="";
+  if(rs&&rs.length){
+    const maxA=Math.max(...rs.map(x=>Math.abs(x.r3m)),1);
+    const rows=rs.map(x=>{ const w=Math.abs(x.r3m)/maxA*100, c=x.r3m>=0?"var(--up)":"var(--down)";
+      return `<tr><td class="l"><b>${x.name}</b><span class="src">${x.tkr}</span><span class="src" style="display:block;margin:0">${x.grp}</span></td>
+      <td class="hm ${cls(x.r1m)}">${x.r1m==null?"-":flSg(x.r1m,1)+"%"}</td>
+      <td class="${cls(x.r3m)}"><b>${flSg(x.r3m,1)}%</b><span style="display:block;height:4px;border-radius:2px;margin-top:3px;width:${w}%;background:${c};margin-left:auto"></span></td>
+      <td class="${cls(x.r3m_ex)}">${x.r3m_ex==null?"-":flSg(x.r3m_ex,1)+"%p"}</td>
+      <td class="hm ${cls(x.r6m)}">${x.r6m==null?"-":flSg(x.r6m,1)+"%"}</td>
+      <td class="hm ${cls(x.r1y)}">${x.r1y==null?"-":flSg(x.r1y,1)+"%"}</td>
+      <td class="${cls(x.ma200)}">${x.ma200==null?"-":flSg(x.ma200,1)+"%"}</td></tr>`; }).join("");
+    const worse=rs.filter(x=>x.r3m_ex!=null&&x.r3m_ex<0&&x.tkr!=="BIL").length, tot=rs.filter(x=>x.r3m_ex!=null&&x.tkr!=="BIL").length;
+    rsh=`<h2>자산군 가격 상대강도 <span class="meta">${R.source}</span></h2>
+    <div class="card scroll"><div style="font-size:14.5px;line-height:1.7;margin-bottom:8px">3개월 기준 <b>${rs[0].name}</b>이 가장 강했고 <b>${rs[rs.length-1].name}</b>이 가장 약했어요. 현금(초단기국채)보다 못한 자산은 ${tot}개 중 <b>${worse}</b>개입니다.</div>
+    <table class="t fl-t ec"><tr><th class="l">자산군</th><th class="hm">1개월</th><th>3개월</th><th>현금 대비(3M)</th><th class="hm">6개월</th><th class="hm">1년</th><th>200일선</th></tr>${rows}</table>
+    ${R.fails&&R.fails.length?`<div class="demo" style="margin-top:8px">가져오지 못한 ETF: ${R.fails.join(", ")}</div>`:""}
+    ${flMeta(R)}<div class="note">${R.note}</div></div>`; }
+
+  // --- 수동 입력
+  let man="";
+  if(has(X)&&X.rows){ man=`<h2>중앙은행·금 ETF <span class="badge" style="background:#868e96">수동 입력</span></h2>
+    <div class="card scroll"><table class="t fl-t"><tr><th class="l">항목</th><th>값</th><th class="hm">기준일</th><th class="hm">성격</th><th class="l">출처</th></tr>
+    ${X.rows.map(r=>`<tr><td class="l"><b>${flEsc(r.label)}</b><span class="src" style="display:block;margin:0">${flEsc(r.period)}${r.extra?" · "+flEsc(r.extra):""}</span></td>
+      <td><b>${flEsc(r.value)}</b> ${flEsc(r.unit)}</td><td class="hm">${r.as_of}<span class="src" style="display:block;margin:0">발표 ${r.published||"-"}</span></td><td class="hm">${flEsc(r.kind)}</td>
+      <td class="l" style="white-space:normal">${r.url?`<a href="${flEsc(r.url)}" target="_blank" rel="noopener">${flEsc(r.source)}</a>`:flEsc(r.source)}</td></tr>`).join("")}</table>
+    ${flMeta(X)}<div class="note">${X.note}</div></div>`; }
+
+  el.innerHTML=`<div class="post" style="max-width:none">
+    <h1>자산 이동</h1>
+    <div class="pm">갱신 ${F.updated} · 칸마다 기준일이 달라요(주간 통계는 며칠~몇 주 늦음). 초록 '정상'은 수집 성공, 노랑 '오래됨'은 기준일이 평소보다 늦음, 회색은 실패해서 마지막 성공값을 보여 주는 중입니다.</div>
+    ${top}${gold}${mmf}${krx}${rsh}${man}
+    <h2>이 화면에 아직 없는 것</h2>
+    <div class="card"><div class="note" style="margin-top:0">금 ETF·펀드의 일별 자금 유입(WGC·ETF 운용사 자료, 내려받는 방식이라 자동화가 불안정), 기관용 MMF·ICI 펀드 자금(주간 통계 중단 또는 스크래핑 불안정), IMF COFER(분기 통계, 3개월 이상 지연)는 자동으로 믿고 받을 수 없어 뺐습니다. 이 화면의 숫자는 서로 단위와 기준일이 달라 합산하지 않았고, 투자 권유가 아닌 참고용입니다.</div></div>
+  </div>`;
+}
+
 function renderSupport(){
   const el=$("p-support"), S=D.support;
   if(!S||!S.items||!S.items.length){ el.innerHTML='<div class="card"><div class="empty">전저점 데이터가 없습니다. collect.py 실행 로그의 [전저점] 줄을 확인하세요.</div></div>'; return; }
